@@ -121,9 +121,6 @@ kbd { display: inline-grid; min-width: 20px; padding: 2px 3px; place-items: cent
 .online-heading h2 { margin: 0; font-size: clamp(1.5rem, 5vw, 2.15rem); line-height: 1; letter-spacing: -.035em; }
 .online-status { margin: 0 0 12px; font-size: .93rem; color: var(--lime); overflow-wrap: anywhere; }
 .online-status:empty { display: none; }
-.sign-in-action { margin: 12px 0 0; }
-.sign-in-action a { display: inline-block; padding: .55rem .76rem; border-radius: 5px; text-decoration: none; font-weight: 800; }
-.sign-in-action a:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 .online-panel label { display: block; margin-bottom: 6px; font-size: .9rem; font-weight: 800; }
 .online-panel input, .online-panel select { color: var(--paper); border: 1px solid #637781; border-radius: 5px; padding: .46rem .54rem; background: #18272e; font: inherit; min-width: 0; width: 100%; }
 .online-panel input:focus-visible, .online-panel select:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }

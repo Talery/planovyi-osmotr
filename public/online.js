@@ -6,6 +6,9 @@
   const dialog = get("onlinePanel");
   const roomFighter = get("roomFighter");
   const entry = new URL(location.href);
+  const apiBase = new URL(document.querySelector('meta[name="arena-api"]')?.content || entry.origin);
+  const profileKey = "planovyi-osmotr.browser-profile.v1";
+  let profileToken = readProfileToken();
   const inviteFromUrl = entry.searchParams.get("room")?.toUpperCase();
   const roomCodePattern = /^[A-HJ-NP-Z2-9]{8}$/;
   let invite = roomCodePattern.test(inviteFromUrl ?? "") ? inviteFromUrl : null;
@@ -25,14 +28,39 @@
     }
   }
 
+  function readProfileToken() {
+    try {
+      const value = localStorage.getItem(profileKey);
+      return /^[a-f0-9]{64}$/.test(value ?? "") ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function ensureProfileToken() {
+    if (profileToken || profile) return;
+    profileToken = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+    try {
+      localStorage.setItem(profileKey, profileToken);
+    } catch {
+      get("browserProfileHint").textContent = "Браузер не сохраняет профиль после закрытия страницы.";
+    }
+  }
+
   async function api(url, payload, method = "POST") {
-    const options = payload === undefined ? {} : {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+    const headers = new Headers();
+    if (profileToken) headers.set("Authorization", "Bearer " + profileToken);
+    const options = {
+      method: payload === undefined ? "GET" : method,
+      headers,
+      credentials: apiBase.origin === entry.origin ? "same-origin" : "omit",
+      signal: AbortSignal.timeout(6000)
     };
-    options.signal = AbortSignal.timeout(6000);
-    const response = await fetch(url, options);
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+      options.body = JSON.stringify(payload);
+    }
+    const response = await fetch(new URL(url, apiBase), options);
     const data = await response.json().catch(() => null);
     if (!response.ok || !data) {
       throw new RequestError(data?.error || "Связь с игрой прервалась. Попробуй ещё раз.", response.status);
@@ -58,31 +86,15 @@
     get("profileView").hidden = next !== "profile";
     get("lobbyHome").hidden = next !== "home";
     get("lobbyView").hidden = next !== "room";
-    get("signInAction").hidden = true;
-    get("profileForm").hidden = false;
     notice(message);
     if (!dialog.open) dialog.showModal();
     if (next === "room") renderLobby();
   }
 
-  function showSignIn(forOnline, resumeCode = null) {
-    profile = null;
-    const destination = new URL(location.href);
-    destination.searchParams.delete("profile");
-    destination.searchParams.delete("online");
-    destination.searchParams.set(forOnline ? "online" : "profile", "1");
-    if (resumeCode) destination.searchParams.set("room", resumeCode);
-    const returnTo = destination.pathname + destination.search;
-    get("signInLink").href = "/signin-with-chatgpt?return_to=" + encodeURIComponent(returnTo);
-    showPanel("profile", "Войди через ChatGPT, чтобы играть онлайн и сохранять результаты.");
-    renderProfile();
-    get("profileForm").hidden = true;
-    get("signInAction").hidden = false;
-  }
-
   function renderProfile(setName = false) {
     get("profileStats").hidden = !profile;
     get("statsHint").hidden = !profile;
+    get("browserProfileHint").hidden = Boolean(profile && !profileToken);
     if (!profile) return;
     if (setName) get("nickname").value = profile.nickname;
     get("profileWins").textContent = profile.wins;
@@ -105,8 +117,7 @@
         else notice("Выбери ник, чтобы создать лобби или присоединиться.");
       } else notice(profile ? "" : "Выбери ник для сетевой игры.");
     } catch (error) {
-      if (error.status === 401) showSignIn(forOnline);
-      else notice(errorText(error));
+      notice(errorText(error));
     }
   }
 
@@ -134,8 +145,7 @@
     try {
       await action();
     } catch (error) {
-      if (error.status === 401) showSignIn(wantOnline || view !== "profile");
-      else notice(errorText(error));
+      notice(errorText(error));
     } finally {
       actionPending = false;
     }
@@ -148,6 +158,7 @@
     event.preventDefault();
     let saved = false;
     await runAction(async () => {
+      ensureProfileToken();
       const response = await api("/api/profile", { nickname: get("nickname").value }, "PUT");
       profile = response.profile;
       renderProfile(true);
@@ -187,7 +198,7 @@
   }
 
   function inviteUrl(code) {
-    const url = new URL("/", location.href);
+    const url = new URL(".", location.href);
     url.searchParams.set("room", code);
     return url.href;
   }
@@ -325,9 +336,8 @@
     } catch (error) {
       if (current !== roomSession) return;
       if (error.status === 401) {
-        const code = room?.status === "waiting" ? room.code : null;
         endSession();
-        showSignIn(true, code);
+        await openProfile(true);
         return;
       }
       if (error.status === 404 || error.status === 403) {

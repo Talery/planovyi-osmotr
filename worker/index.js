@@ -1,4 +1,6 @@
 const ROOM_LIFETIME = 6 * 60 * 60 * 1000;
+const PAGES_ORIGIN = "https://talery.github.io";
+const BROWSER_PROFILE_PREFIX = "browser:v1:";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CONTENT_TYPES = {
   html: "text/html; charset=utf-8",
@@ -19,10 +21,18 @@ function json(value, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function requireUser(request) {
-  const userId = request.headers.get("oai-authenticated-user-id");
-  if (!userId) throw new ApiError(401, "Войди через ChatGPT, чтобы играть онлайн.");
-  return userId;
+async function browserProfileId(request, fromPages) {
+  const credential = request.headers.get("Authorization");
+  if (credential !== null) {
+    const token = /^Bearer ([a-f0-9]{64})$/i.exec(credential)?.[1];
+    if (!token) throw new ApiError(401, "Не удалось открыть профиль. Обнови страницу.");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token.toLowerCase()));
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    return BROWSER_PROFILE_PREFIX + hash;
+  }
+  if (fromPages) return null;
+  const legacy = request.headers.get("oai-authenticated-user-id");
+  return legacy && !legacy.startsWith(BROWSER_PROFILE_PREFIX) ? legacy : null;
 }
 
 async function readBody(request) {
@@ -232,18 +242,16 @@ async function syncLobby(db, room, side, body) {
   return lobbyResponse(db, room, side);
 }
 
-async function handleApi(request, env, url) {
-  const userId = requireUser(request);
+async function handleApi(request, env, url, fromPages) {
   const db = env.DB;
   if (!db) throw new ApiError(503, "Онлайн-режим пока недоступен.");
   const method = request.method;
-  if (method !== "GET" && request.headers.has("Origin") && request.headers.get("Origin") !== url.origin) {
-    throw new ApiError(403, "Запрос должен исходить со страницы игры.");
-  }
+  const userId = await browserProfileId(request, fromPages);
   if (url.pathname === "/api/profile") {
-    if (method === "GET") return profileResponse(db, userId);
-    if (method === "PUT") return saveProfile(db, userId, await readBody(request));
+    if (method === "GET") return userId ? profileResponse(db, userId) : json({ profile: null });
+    if (method === "PUT" && userId) return saveProfile(db, userId, await readBody(request));
   }
+  if (!userId) throw new ApiError(401, "Сначала сохрани ник в профиле.");
   if (url.pathname === "/api/lobbies" && method === "POST") return createLobby(db, userId, await readBody(request));
   const route = url.pathname.match(/^\/api\/lobbies\/([A-HJ-NP-Z2-9]{8})\/(join|ready|sync|leave)$/);
   if (!route || method !== "POST") throw new ApiError(404, "Страница не найдена.");
@@ -289,12 +297,28 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return serveAsset(url.pathname, request.method);
-    try {
-      return await handleApi(request, env, url);
-    } catch (error) {
-      if (error instanceof ApiError) return json({ error: error.message }, error.status);
-      console.error("Online game API:", error);
-      return json({ error: "Не удалось связаться с лобби. Попробуй ещё раз." }, 500);
+    const origin = request.headers.get("Origin");
+    const fromPages = origin === PAGES_ORIGIN;
+    if (origin && origin !== url.origin && !fromPages) return json({ error: "Запрос должен исходить со страницы игры." }, 403);
+    const headers = new Headers({ Vary: "Origin" });
+    if (fromPages) {
+      headers.set("Access-Control-Allow-Origin", PAGES_ORIGIN);
+      headers.set("Access-Control-Allow-Methods", "GET, PUT, POST");
+      headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      headers.set("Access-Control-Max-Age", "600");
     }
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+    let response;
+    try {
+      response = await handleApi(request, env, url, fromPages);
+    } catch (error) {
+      if (error instanceof ApiError) response = json({ error: error.message }, error.status);
+      else {
+        console.error("Online game API:", error);
+        response = json({ error: "Не удалось связаться с лобби. Попробуй ещё раз." }, 500);
+      }
+    }
+    for (const [name, value] of headers) response.headers.set(name, value);
+    return response;
   }
 };

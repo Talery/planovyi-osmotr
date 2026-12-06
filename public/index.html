@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1016">
 <title>Плановый осмотр</title>
-<link rel="stylesheet" href="game.css?v=5">
+<link rel="stylesheet" href="game.css?v=6">
 <script src="game.js?v=4" defer></script>
-<script src="online.js?v=5" defer></script>
+<script src="online.js?v=6" defer></script>
 </head>
 <body>
 <main class="cabinet">
@@ -98,9 +98,6 @@
     <button type="button" id="onlineClose" class="secondary">Закрыть</button>
   </header>
   <p id="panelStatus" class="online-status" role="status"></p>
-  <p class="sign-in-action" id="signInAction" hidden>
-    <a class="primary" id="signInLink" href="/signin-with-chatgpt" target="_top">Войти через ChatGPT</a>
-  </p>
   <section id="profileView" hidden>
     <form id="profileForm">
       <label for="nickname">Твой ник</label>
@@ -114,6 +111,7 @@
       <div><dt>Поражения</dt><dd id="profileLosses">0</dd></div>
     </dl>
     <p id="statsHint" class="online-note" hidden>Считаются завершённые онлайн-матчи.</p>
+    <p id="browserProfileHint" class="online-note">Ник и счёт привязаны к этому браузеру.</p>
   </section>
   <section id="lobbyHome" hidden>
     <button type="button" class="primary" id="createLobby">Создать лобби</button>
@@ -130,7 +128,7 @@
       <div><span>Код лобби</span><strong id="lobbyCode"></strong></div>
       <button type="button" class="secondary" id="copyLobby">Копировать ссылку</button>
     </div>
-    <p class="online-note">Отправь другу ссылку или код. Войти в лобби можно через аккаунт ChatGPT.</p>
+    <p class="online-note">Отправь другу ссылку или код. Для входа ему понадобится ник.</p>
     <a class="room-link" id="roomLink" hidden></a>
     <div class="lobby-players">
       <div><span>Ты</span><strong id="roomYou"></strong><small id="roomYourStatus"></small></div>
