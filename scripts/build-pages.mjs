@@ -9,8 +9,12 @@ await cp(publicDir, pages, {
 });
 
 const index = new URL("index.html", pages);
+const online = new URL("https://planovyi-osmotr-arcade.selectprimrose32.chatgpt.site/");
+online.searchParams.set("online", "1");
 const html = (await readFile(index, "utf8"))
-  .replace('<script src="online.js?v=4" defer></script>', "")
-  .replace("</head>", "<style>#onlineButton,#profileButton{display:none!important}</style>\n</head>");
+  .replace(/<script src="online\.js(?:\?v=\d+)?" defer><\/script>/, "")
+  .replace(/<button type="button" class="secondary" id="onlineButton" disabled>Онлайн<\/button>/,
+    '<a class="secondary" id="onlineButton" href="' + online.href + '">Онлайн</a>')
+  .replace("</head>", "<style>#profileButton{display:none!important}</style>\n</head>");
 await writeFile(index, html);
 await writeFile(new URL(".nojekyll", pages), "");

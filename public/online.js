@@ -5,7 +5,8 @@
   const game = window.fightOnline;
   const dialog = get("onlinePanel");
   const roomFighter = get("roomFighter");
-  const inviteFromUrl = new URL(location.href).searchParams.get("room")?.toUpperCase();
+  const entry = new URL(location.href);
+  const inviteFromUrl = entry.searchParams.get("room")?.toUpperCase();
   const roomCodePattern = /^[A-HJ-NP-Z2-9]{8}$/;
   let invite = roomCodePattern.test(inviteFromUrl ?? "") ? inviteFromUrl : null;
   let profile = null;
@@ -57,9 +58,26 @@
     get("profileView").hidden = next !== "profile";
     get("lobbyHome").hidden = next !== "home";
     get("lobbyView").hidden = next !== "room";
+    get("signInAction").hidden = true;
+    get("profileForm").hidden = false;
     notice(message);
     if (!dialog.open) dialog.showModal();
     if (next === "room") renderLobby();
+  }
+
+  function showSignIn(forOnline, resumeCode = null) {
+    profile = null;
+    const destination = new URL(location.href);
+    destination.searchParams.delete("profile");
+    destination.searchParams.delete("online");
+    destination.searchParams.set(forOnline ? "online" : "profile", "1");
+    if (resumeCode) destination.searchParams.set("room", resumeCode);
+    const returnTo = destination.pathname + destination.search;
+    get("signInLink").href = "/signin-with-chatgpt?return_to=" + encodeURIComponent(returnTo);
+    showPanel("profile", "Войди через ChatGPT, чтобы играть онлайн и сохранять результаты.");
+    renderProfile();
+    get("profileForm").hidden = true;
+    get("signInAction").hidden = false;
   }
 
   function renderProfile(setName = false) {
@@ -87,7 +105,8 @@
         else notice("Выбери ник, чтобы создать лобби или присоединиться.");
       } else notice(profile ? "" : "Выбери ник для сетевой игры.");
     } catch (error) {
-      notice(errorText(error));
+      if (error.status === 401) showSignIn(forOnline);
+      else notice(errorText(error));
     }
   }
 
@@ -115,7 +134,8 @@
     try {
       await action();
     } catch (error) {
-      notice(errorText(error));
+      if (error.status === 401) showSignIn(wantOnline || view !== "profile");
+      else notice(errorText(error));
     } finally {
       actionPending = false;
     }
@@ -304,6 +324,12 @@
       acceptLobby(next);
     } catch (error) {
       if (current !== roomSession) return;
+      if (error.status === 401) {
+        const code = room?.status === "waiting" ? room.code : null;
+        endSession();
+        showSignIn(true, code);
+        return;
+      }
       if (error.status === 404 || error.status === 403) {
         endSession(errorText(error), true);
         return;
@@ -439,5 +465,6 @@
     }
   }
 
-  if (invite) showOnline();
+  if (invite || entry.searchParams.get("online") === "1") showOnline();
+  else if (entry.searchParams.get("profile") === "1") openProfile();
 })();
