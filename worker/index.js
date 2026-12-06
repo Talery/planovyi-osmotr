@@ -252,6 +252,9 @@ async function handleApi(request, env, url, fromPages) {
     if (method === "PUT" && userId) return saveProfile(db, userId, await readBody(request));
   }
   if (!userId) throw new ApiError(401, "Сначала сохрани ник в профиле.");
+  if (url.pathname === "/api/wrestling" || url.pathname.startsWith("/api/wrestling/")) {
+    return handleWrestling(db,userId,url,request);
+  }
   if (url.pathname === "/api/lobbies" && method === "POST") return createLobby(db, userId, await readBody(request));
   const route = url.pathname.match(/^\/api\/lobbies\/([A-HJ-NP-Z2-9]{8})\/(join|ready|sync|leave)$/);
   if (!route || method !== "POST") throw new ApiError(404, "Страница не найдена.");

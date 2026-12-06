@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141217">
+<meta name="description" content="Аркадный реслинг на четверых. Собери друзей, хватай, бросай и побеждай удержанием.">
+<title>Плановый реслинг — Ночная смена</title>
+<link rel="stylesheet" href="wrestling.css?v=1">
+<script src="wrestling-core.js?v=1" defer></script>
+<script src="wrestling.js?v=1" defer></script>
+<script src="wrestling-online.js?v=1" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="title"><span>НОЧНАЯ СМЕНА</span><h1>ПЛАНОВЫЙ <em>РЕСЛИНГ</em></h1></div>
+  <div class="top-actions"><a href="./">В файтинг</a><button id="audio" type="button" aria-pressed="false">Звук выкл.</button></div>
+</header>
+<main>
+  <section class="cabinet" aria-label="Аркадный ринг">
+    <div id="hud" class="hud" aria-label="Состояние бойцов"></div>
+    <div id="stage" class="stage" tabindex="-1">
+      <canvas id="ring" width="1100" height="540" aria-label="Ринг с бойцами"></canvas>
+      <div id="call" class="call" role="status"></div>
+      <div id="menu" class="menu">
+        <p class="eyebrow">КАЖДЫЙ ЗА СЕБЯ · ДО 4 БОЙЦОВ</p>
+        <h2>На ринг!</h2>
+        <label class="select-label" for="localCount">Игроков на одном экране</label>
+        <select id="localCount">
+          <option value="1">1 игрок + 3 бота</option><option value="2">2 игрока + 2 бота</option>
+          <option value="3">3 игрока + 1 бот</option><option value="4">4 игрока</option>
+        </select>
+        <div id="localRoster" class="selection"></div>
+        <div class="menu-actions"><button id="start" type="button" class="hot">Начать бой</button><button id="online" type="button">Онлайн</button></div>
+      </div>
+      <div id="result" class="result" hidden>
+        <p class="eyebrow" id="resultMethod"></p><h2 id="winner"></h2>
+        <div class="menu-actions"><button id="rematch" type="button" class="hot">Реванш</button><button id="resultMenu" type="button">В меню</button></div>
+      </div>
+    </div>
+    <div class="status-row">
+      <span id="modeLabel">СВОБОДНЫЙ БОЙ</span>
+      <strong id="clock">3:00</strong>
+      <button id="exit" type="button" hidden>Выйти из боя</button>
+      <span id="networkStatus" role="status" hidden></span>
+    </div>
+  </section>
+  <div id="touch" class="touch" hidden aria-label="Сенсорное управление">
+    <div class="dpad">
+      <button type="button" data-move="up" aria-label="Вверх">▲</button><button type="button" data-move="left" aria-label="Влево">◀</button>
+      <button type="button" data-move="down" aria-label="Вниз">▼</button><button type="button" data-move="right" aria-label="Вправо">▶</button>
+    </div>
+    <div class="touch-attacks">
+      <button type="button" data-act="strike">Удар</button><button type="button" data-act="grab">Захват</button>
+      <button type="button" data-act="pin">Удержать</button><button type="button" data-act="special">Спец</button>
+    </div>
+  </div>
+  <section class="help" aria-label="Правила и управление">
+    <div class="rules"><h2>Как победить</h2><p>Сбей соперника с ног ударом или захватом. Подойди и удержи его до счёта «три». Лежишь под удержанием — жми «Удар» несколько раз. Третий боец может сорвать удержание ударом.</p><p>Последний на ринге побеждает. Когда время истекает, побеждает боец с наибольшим запасом здоровья.</p></div>
+    <div class="keys"><h2>Управление</h2>
+      <div class="key-scroll"><table><thead><tr><th>Действие</th><th>Игрок 1</th><th>Игрок 2</th><th>Игрок 3</th><th>Игрок 4</th><th>Геймпад</th></tr></thead>
+      <tbody><tr><th>Движение</th><td>WASD</td><td>↑←↓→</td><td>TFGH</td><td>IJKL</td><td>Стик / крестовина</td></tr>
+      <tr><th>Удар · захват</th><td>Z · X</td><td>1 · 2 <small>на NumPad</small></td><td>V · B</td><td>O · P</td><td>A · X</td></tr>
+      <tr><th>Удержание · спец</th><td>C · Shift</td><td>3 · 0 <small>на NumPad</small></td><td>N · R</td><td>U · Y</td><td>B · Y</td></tr></tbody></table></div>
+      <p>В онлайне каждый использует раскладку игрока 1, сенсорные кнопки или свой геймпад. Подключённые геймпады занимают места по порядку.</p>
+    </div>
+  </section>
+</main>
+<dialog id="lobby">
+  <form method="dialog"><button class="close" aria-label="Закрыть" id="closeLobby">×</button></form>
+  <p class="eyebrow">СЕТЕВАЯ ИГРА</p><h2 id="lobbyTitle">Онлайн</h2>
+  <div id="lobbyEntry">
+    <label for="nickname">Твой ник</label><input id="nickname" maxlength="24" placeholder="Например, Дежурный">
+    <button class="hot" id="createRoom" type="button">Создать лобби</button>
+    <form id="joinForm" class="join"><label for="roomInput">Код лобби</label><input id="roomInput" maxlength="8" autocapitalize="characters" placeholder="8 символов"><button type="submit">Войти</button></form>
+  </div>
+  <div id="roomView" hidden>
+    <div class="invite"><strong id="roomCode"></strong><button id="copyInvite" type="button">Копировать ссылку</button></div>
+    <ol id="roomPlayers" class="room-players"></ol>
+    <label for="networkFighter">Твой боец</label><select id="networkFighter"></select>
+    <label id="botToggle" class="check"><input type="checkbox" id="fillBots" checked> Заполнить свободные места ботами</label>
+    <div class="menu-actions"><button class="hot" id="launchRoom" type="button">Начать матч</button><button id="leaveRoom" type="button">Выйти</button></div>
+  </div>
+  <p class="notice" id="lobbyStatus" role="status"></p>
+</dialog>
+</body>
+</html>

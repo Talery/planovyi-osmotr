@@ -6,8 +6,10 @@ const backend = "https://planovyi-osmotr-arcade.selectprimrose32.chatgpt.site";
 await mkdir(pages, { recursive: true });
 await cp(publicDir, pages, { recursive: true });
 
-const index = new URL("index.html", pages);
-const html = (await readFile(index, "utf8"))
-  .replace("</head>", '<meta name="arena-api" content="' + backend + '">\n</head>');
-await writeFile(index, html);
+for (const entry of ["index.html", "wrestling.html"]) {
+  const path = new URL(entry, pages);
+  const html = (await readFile(path, "utf8"))
+    .replace("</head>", '<meta name="arena-api" content="' + backend + '">\n</head>');
+  await writeFile(path, html);
+}
 await writeFile(new URL(".nojekyll", pages), "");
