@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1016">
 <title>Плановый осмотр</title>
-<link rel="stylesheet" href="game.css?v=6">
-<script src="game.js?v=4" defer></script>
-<script src="online.js?v=6" defer></script>
+<link rel="stylesheet" href="game.css?v=7">
+<script src="game.js?v=7" defer></script>
+<script src="online.js?v=7" defer></script>
 </head>
 <body>
 <main class="cabinet">
@@ -48,11 +48,15 @@
               <button type="button" data-fighter="malyshev" aria-pressed="false">
                 <span class="portrait malyshev"><img src="malyshev.webp" alt=""></span><span>Малышев</span>
               </button>
+              <button type="button" data-fighter="plod" aria-pressed="false">
+                <span class="portrait plod"><img src="plod.webp" alt=""></span><span>Плод</span>
+              </button>
             </div>
             <label class="opponent">Соперник
               <select id="opponent">
                 <option value="lenin" disabled>Ленин</option>
                 <option value="malyshev" selected>Малышев</option>
+                <option value="plod">Плод</option>
                 <option value="dummy">Манекен</option>
               </select>
             </label>
@@ -136,7 +140,11 @@
     </div>
     <label for="roomFighter">Твой боец</label>
     <div class="form-row">
-      <select id="roomFighter"><option value="lenin">Ленин</option><option value="malyshev">Малышев</option></select>
+      <select id="roomFighter">
+        <option value="lenin">Ленин</option>
+        <option value="malyshev">Малышев</option>
+        <option value="plod">Плод</option>
+      </select>
       <button type="button" class="primary" id="readyOnline" disabled>Готов</button>
     </div>
     <button type="button" class="secondary room-exit" id="leaveLobby">Выйти из лобби</button>

@@ -8,7 +8,7 @@ const CONTENT_TYPES = {
   css: "text/css; charset=utf-8",
   webp: "image/webp"
 };
-const fighters = new Set(["lenin", "malyshev"]);
+const fighters = new Set(["lenin", "malyshev", "plod"]);
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -125,7 +125,7 @@ function newCode() {
 }
 
 function requireFighter(value) {
-  if (!fighters.has(value)) throw new ApiError(400, "Выбери Ленина или Малышева.");
+  if (!fighters.has(value)) throw new ApiError(400, "Выбери бойца из списка.");
   return value;
 }
 

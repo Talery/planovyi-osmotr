@@ -100,6 +100,7 @@ kbd { display: inline-grid; min-width: 20px; padding: 2px 3px; place-items: cent
 .portrait { display: inline-block; width: 35px; height: 38px; overflow: hidden; position: relative; }
 .portrait img { width: 47px; max-width: none; position: absolute; top: 1px; left: -6px; }
 .portrait.malyshev img { width: 49px; left: 0; }
+.portrait.plod img { width: 52px; left: -10px; }
 .opponent { display: flex; align-items: center; justify-content: center; gap: 8px; color: #d3dddc; font-size: .86rem; }
 .opponent select { color: var(--paper); background: #17242b; border: 1px solid #698187; border-radius: 5px; font: inherit; min-height: 31px; padding: 2px 8px; }
 .opponent select:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
@@ -109,6 +110,10 @@ kbd { display: inline-grid; min-width: 20px; padding: 2px 3px; place-items: cent
   .menu:has(.lineup:not([hidden])) .eyebrow { display: none; }
   .menu:has(.lineup:not([hidden])) h2 { font-size: clamp(1.39rem, 5.2vw, 1.8rem); margin-bottom: 7px; }
   .lineup { margin-bottom: 7px; gap: 5px; }
+  .roster { gap: 4px; }
+  .roster button { min-width: 0; gap: 3px; padding-right: 5px; font-size: .82rem; }
+  .portrait { width: 28px; }
+  .portrait.plod img { left: -13px; }
   .menu:has(.lineup:not([hidden])) .menu-buttons :is(button, a) { min-height: 35px; padding-block: 3px; }
 }
 

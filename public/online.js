@@ -193,10 +193,6 @@
     return current.side === "host" ? 0 : 1;
   }
 
-  function fighterName(id) {
-    return id === "lenin" ? "Ленин" : "Малышев";
-  }
-
   function inviteUrl(code) {
     const url = new URL(".", location.href);
     url.searchParams.set("room", code);
@@ -223,8 +219,8 @@
     const other = 1 - slot;
     const playing = room.status === "playing";
     const settled = room.status === "finished" || room.status === "disputed";
-    const yourStatus = playing ? "В бою" : room.ready[slot] ? "Готов" : fighterName(room.fighters[slot]);
-    const theirStatus = playing ? "В бою" : room.ready[other] ? "Готов" : room.peer ? fighterName(room.fighters[other]) : "";
+    const yourStatus = playing ? "В бою" : room.ready[slot] ? "Готов" : game.fighterName(room.fighters[slot]);
+    const theirStatus = playing ? "В бою" : room.ready[other] ? "Готов" : room.peer ? game.fighterName(room.fighters[other]) : "";
     get("roomYou").textContent = profile.nickname;
     get("roomPeer").textContent = room.peer || "Ожидаем игрока";
     get("roomYourStatus").textContent = yourStatus;

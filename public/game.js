@@ -18,6 +18,9 @@ const WORLD = 1024;
 const HEIGHT = 490;
 const FLOOR = 414;
 const STEP = 1 / 120;
+const DICE_FLIGHT = .47;
+const DICE_LIFETIME = DICE_FLIGHT + 1.35;
+const DICE_RADIUS = 37;
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const sprites = {};
 const held = new Map();
@@ -36,6 +39,7 @@ let wins = [0, 0];
 let fighters = [];
 let effects = [];
 let candies = [];
+let dice = [];
 let freeze = 0;
 let shake = 0;
 let labelTime = 0;
@@ -55,9 +59,10 @@ const keys = {
 const moves = {
   punch: { active: .105, end: .295, range: 104, harm: 9, stun: .23, push: 19, onBlock: .30 },
   kick: { active: .235, end: .56, range: 126, harm: 18, stun: .37, push: 34, onBlock: .44 },
-  special: { active: .27, end: .76, range: 101, harm: 27, stun: .67, push: 30 },
+  special: { active: .27, end: .76, range: 101, harm: 27, stun: .67, push: 30, cooldown: 1.08 },
   rush: { active: .20, end: .59, range: 114, harm: 16, stun: .36, push: 32, onBlock: .36 },
-  candy: { active: .29, end: .64, harm: 20, stun: .42, push: 24, onBlock: .30 }
+  candy: { active: .29, end: .64, harm: 20, stun: .42, push: 24, onBlock: .30, cooldown: 1.4 },
+  dice: { active: .28, end: .61, stun: .32, push: 18, onBlock: .32, cooldown: 2.25 }
 };
 const roster = {
   lenin: {
@@ -69,6 +74,11 @@ const roster = {
     name: "Малышев", facing: 1, height: 243, special: "candy", button: "Конфетка",
     moveName: "Конфетка с говном",
     tip: "Нажми «Конфетка» или H, чтобы бросить её. Соперник может поставить блок или перепрыгнуть."
+  },
+  plod: {
+    name: "Плод", facing: 1, height: 238, special: "dice", button: "Кубик д20",
+    moveName: "Кубик д20",
+    tip: "Нажми «Кубик д20» или H, чтобы бросить кость под ноги сопернику. Урон от 1 до 20. Соперник может перепрыгнуть кубик или поставить блок."
   },
   dummy: { name: "Манекен", facing: -1, height: 239, special: "rush", button: "Рывок" }
 };
@@ -139,6 +149,7 @@ function resetRound() {
   if (phase === "menu") { fighters[0].x = 260; fighters[1].x = 764; }
   effects = [];
   candies = [];
+  dice = [];
   timeLeft = 45;
   freeze = 0;
   shake = 0;
@@ -391,7 +402,15 @@ function cpuCommands(cpu, opponent, dt) {
   think = .13 + Math.random() * .26;
   const roll = Math.random();
   const signature = roster[cpu.id].special;
-  if (signature === "candy" && gap > 170 && gap < 420 && !cpu.cooldown && roll > .57) {
+  const threats = dice.some(die => !die.spent && die.owner === opponent.index &&
+    die.age >= DICE_FLIGHT - .19 && Math.abs(die.landing - cpu.x) <= DICE_RADIUS);
+  const ranged = signature === "candy" ? gap > 170 && gap < 420
+    : signature === "dice" && gap > 128 && gap <= 300;
+  if (threats && !brain.jump && !cpu.y && roll > .24) {
+    response.jump = true;
+    response.travel = gap > 58 ? towards : -towards;
+    brain.jump = 1.2;
+  } else if (ranged && !cpu.cooldown && roll > .57) {
     response.attack = signature;
   } else if (gap < 145 && opponent.move && roll < .43) {
     brain.block = .22;
@@ -441,11 +460,11 @@ function updateFighter(fighter, opponent, input, dt) {
   }
   if (!fighter.move && fighter.bufferedAttack) {
     const { type } = fighter.bufferedAttack;
-    const groundedSpecial = type === "special" || type === "candy";
-    if (!groundedSpecial || (!fighter.y && !fighter.cooldown)) {
+    const cooldown = moves[type].cooldown;
+    if (!cooldown || (!fighter.y && !fighter.cooldown)) {
       fighter.move = { type, age: 0, checked: false };
       fighter.bufferedAttack = null;
-      if (groundedSpecial) fighter.cooldown = type === "candy" ? 1.4 : 1.08;
+      if (cooldown) fighter.cooldown = cooldown;
     }
   }
   if (fighter.move) {
@@ -491,6 +510,16 @@ function findContact(attacker, target) {
     tone("toss");
     return null;
   }
+  if (attack.type === "dice") {
+    const distance = clamp((target.x - attacker.x) * attacker.face, 58, 300);
+    dice.push({
+      owner: attacker.index, x: attacker.x + attacker.face * 44,
+      landing: clamp(attacker.x + attacker.face * distance, 51, WORLD - 51),
+      direction: attacker.face, age: 0, roll: 1 + Math.floor(Math.random() * 20)
+    });
+    tone("toss");
+    return null;
+  }
   const distance = (target.x - attacker.x) * attacker.face;
   if (distance < 0 || distance > move.range || Math.abs(attacker.y - target.y) > 63) return null;
   if (attack.type === "special" && target.y > 22) return null;
@@ -519,6 +548,27 @@ function advanceCandies(dt) {
   candies = flying;
 }
 
+function advanceDice(dt) {
+  dice = dice.filter(die => {
+    const wasInFlight = die.age < DICE_FLIGHT;
+    die.age += dt;
+    if (die.age < DICE_FLIGHT) return true;
+    if (die.age >= DICE_LIFETIME) return false;
+    if (die.spent) return true;
+    if (wasInFlight) showWords("КУБИК Д20 · " + die.roll, .90);
+    const target = fighters[1 - die.owner];
+    if (target.y >= 19 || Math.abs(target.x - die.landing) > DICE_RADIUS) return true;
+    const blocked = target.guard && target.face === -die.direction;
+    impact({
+      attacker: fighters[die.owner], target, blocked, type: "dice",
+      move: { ...moves.dice, harm: die.roll }, direction: die.direction
+    });
+    die.spent = true;
+    if (blocked) showWords("БЛОК · Д20 · " + die.roll, .80);
+    return true;
+  });
+}
+
 function impact(hit) {
   const { attacker, target, move, type, blocked, direction } = hit;
   const special = type === "special";
@@ -532,7 +582,7 @@ function impact(hit) {
     attacker.bufferedAttack = null;
     attacker.rebound = Math.max(attacker.rebound, move.onBlock);
     attacker.guard = false;
-    if (type !== "candy") attacker.recoil = -direction * (type === "kick" ? 49 : 34);
+    if (type !== "candy" && type !== "dice") attacker.recoil = -direction * (type === "kick" ? 49 : 34);
     if (target.index === 1 && mode === "cpu") think = Math.min(think, .09);
     showWords("БЛОК!", .32);
   } else {
@@ -549,9 +599,9 @@ function impact(hit) {
   freeze = Math.max(freeze, blocked ? .035 : type === "punch" ? .040 : .082);
   shake = Math.max(shake, blocked ? 2 : special ? 8 : 5);
   const x = special ? target.x - direction * 27 : target.x - direction * 35;
-  const height = type === "kick" ? 139 : special || type === "candy" ? 116 : 168;
+  const height = type === "dice" ? 21 : type === "kick" ? 139 : special || type === "candy" ? 116 : 168;
   const y = FLOOR - target.y - height;
-  effects.push({ x, y, age: 0, type, blocked, direction });
+  effects.push({ x: type === "dice" ? target.x : x, y, age: 0, type, blocked, direction });
   tone(blocked ? "block" : special ? "special" : type === "candy" ? "splut" : "hit");
   updateHud();
 }
@@ -594,6 +644,7 @@ function simulate(dt) {
   const contacts = [findContact(a, b), findContact(b, a)];
   for (const hit of contacts) if (hit) impact(hit);
   advanceCandies(dt);
+  advanceDice(dt);
   if (!a.life || !b.life || !timeLeft) finishRound();
 }
 
@@ -632,7 +683,7 @@ function fighterPose(actor) {
     return "idle";
   }
   if (fromContact < -.04 || fromContact > .16) return "idle";
-  if (type === "candy") return "throw";
+  if (type === "candy" || type === "dice") return "throw";
   if (type === "special") return "exam";
   return "punch";
 }
@@ -686,7 +737,7 @@ function drawEffects() {
     ctx.save();
     ctx.translate(x, y);
     ctx.globalAlpha = 1 - fraction;
-    ctx.strokeStyle = blocked ? "#a7e8ff" : special || candy ? "#e6ff94" : "#ffe1a3";
+    ctx.strokeStyle = blocked ? "#a7e8ff" : type === "dice" ? "#ffad5b" : special || candy ? "#e6ff94" : "#ffe1a3";
     ctx.lineWidth = 2.5;
     const width = (special ? 42 : blocked ? 23 : 34) * fraction + 9;
     for (let line = 0; line < 8; line++) {
@@ -749,6 +800,53 @@ function drawCandies() {
   }
 }
 
+function drawDice() {
+  for (const die of dice) {
+    const flight = Math.min(1, die.age / DICE_FLIGHT);
+    const x = die.x + (die.landing - die.x) * flight;
+    const y = FLOOR - 16 - (1 - flight) * 106 - Math.sin(Math.PI * flight) * 58;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = Math.min(1, (DICE_LIFETIME - die.age) * 4);
+    if (!REDUCED_MOTION && flight < 1) ctx.rotate(die.direction * flight * Math.PI * 4);
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(14, -8);
+    ctx.lineTo(14, 8);
+    ctx.lineTo(0, 16);
+    ctx.lineTo(-14, 8);
+    ctx.lineTo(-14, -8);
+    ctx.closePath();
+    ctx.fillStyle = "#a73e30";
+    ctx.strokeStyle = "#ffdc92";
+    ctx.lineWidth = 1.5;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(11, 7);
+    ctx.lineTo(-11, 7);
+    ctx.closePath();
+    ctx.fillStyle = "#d96941";
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(0, -10);
+    ctx.moveTo(-11, 7);
+    ctx.lineTo(0, 16);
+    ctx.lineTo(11, 7);
+    ctx.stroke();
+    if (flight === 1) {
+      ctx.fillStyle = "#fff4bc";
+      ctx.textAlign = "center";
+      ctx.font = "900 10px sans-serif";
+      ctx.fillText(String(die.roll), 0, 6);
+    }
+    ctx.restore();
+  }
+}
+
 function render() {
   ctx.setTransform(canvas.width / view, 0, 0, canvas.height / HEIGHT, 0, 0);
   ctx.clearRect(0, 0, view, HEIGHT);
@@ -764,6 +862,7 @@ function render() {
   ctx.translate(-camera + vibration, 0);
   for (const actor of displayed) drawFighter(actor);
   drawCandies();
+  drawDice();
   drawEffects();
 }
 
@@ -784,7 +883,7 @@ const onlineActions = new Set(["punch", "kick", "special"]);
 
 function onlineSnapshot() {
   return {
-    phase, round, timeLeft, wins, elapsed, words: announcement.textContent, effects, candies,
+    phase, round, timeLeft, wins, elapsed, words: announcement.textContent, effects, candies, dice,
     fighters: fighters.map(fighter => ({
       ...Object.fromEntries(onlineFighterFields.map(key => [key, fighter[key]])),
       guard: fighter.guard,
@@ -829,6 +928,10 @@ function applyOnlineSnapshot(data) {
   effects = Array.isArray(data.effects) ? data.effects.slice(0, 10).filter(validEffect) : [];
   candies = Array.isArray(data.candies) ? data.candies.slice(0, 5).filter(candy => candy &&
     inArena(candy.x) && Number.isFinite(candy.age) && candy.age >= 0 && [-1, 1].includes(candy.direction)) : [];
+  dice = Array.isArray(data.dice) ? data.dice.slice(0, 2).filter(die => die &&
+    inArena(die.x) && inArena(die.landing) && Number.isFinite(die.age) &&
+    die.age >= 0 && die.age < DICE_LIFETIME && [0, 1].includes(die.owner) &&
+    [-1, 1].includes(die.direction) && Number.isInteger(die.roll) && die.roll >= 1 && die.roll <= 20) : [];
   for (const [index, actor] of snapshots.entries()) {
     const fell = fighters[index].life > actor.life;
     Object.assign(fighters[index], actor);
@@ -848,6 +951,7 @@ function applyOnlineSnapshot(data) {
 window.fightOnline = {
   isReady: () => ready,
   preferredFighter: () => selectedFighters[0],
+  fighterName: id => roster[id]?.name || "",
   start(options) {
     if (!ready) return false;
     onlineMatch = {
@@ -921,6 +1025,7 @@ for (const id of Object.keys(roster)) {
   }
 }
 spriteFiles["malyshev-throw"] = "malyshev-throw.webp";
+spriteFiles["plod-throw"] = "plod-throw.webp";
 Promise.all(Object.entries(spriteFiles).map(([id, file]) => loadSprite(id, file)))
   .then(() => {
     ready = true;
