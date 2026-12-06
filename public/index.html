@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1016">
+<title>Плановый осмотр</title>
+<link rel="stylesheet" href="game.css?v=4">
+<script src="game.js?v=4" defer></script>
+<script src="online.js?v=4" defer></script>
+</head>
+<body>
+<main class="cabinet">
+  <header class="masthead">
+    <div>
+      <p class="eyebrow">АРКАДНЫЙ ФАЙТИНГ</p>
+      <h1>ПЛАНОВЫЙ <em>ОСМОТР</em></h1>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="sound" id="profileButton">Профиль</button>
+      <button type="button" class="sound" id="sound" aria-pressed="false">Звук выкл.</button>
+    </div>
+  </header>
+  <div class="arena">
+    <div class="stage" id="stage">
+      <canvas id="canvas" aria-label="Арена файтинга"></canvas>
+      <div class="hud">
+        <div class="competitor left">
+          <div class="fighter-label"><strong id="leftName">ЛЕНИН</strong><span id="leftRounds" class="rounds" aria-label="Ленин выиграл 0 раундов"><i></i><i></i></span></div>
+          <div class="health" id="leftHealth" role="meter" aria-label="Здоровье Ленина" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div></div></div>
+        </div>
+        <div class="clock"><span id="timer">45</span><small id="round">РАУНД 1</small></div>
+        <div class="competitor right">
+          <div class="fighter-label"><strong id="rightName">МАЛЫШЕВ</strong><span id="rightRounds" class="rounds" aria-label="Соперник выиграл 0 раундов"><i></i><i></i></span></div>
+          <div class="health" id="rightHealth" role="meter" aria-label="Здоровье соперника" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div></div></div>
+        </div>
+      </div>
+      <div class="announcement" id="announcement" role="status" aria-live="polite"></div>
+      <div class="menu" id="menu">
+        <div class="menu-card">
+          <p class="eyebrow" id="menuKicker">НОЧНАЯ СМЕНА</p>
+          <h2 id="menuTitle">ВЫБЕРИ БОЙЦА</h2>
+          <div class="lineup" id="lineup" hidden>
+            <div class="roster" role="group" aria-label="Твой боец">
+              <button type="button" data-fighter="lenin" aria-pressed="true">
+                <span class="portrait"><img src="lenin.webp" alt=""></span><span>Ленин</span>
+              </button>
+              <button type="button" data-fighter="malyshev" aria-pressed="false">
+                <span class="portrait malyshev"><img src="malyshev.webp" alt=""></span><span>Малышев</span>
+              </button>
+            </div>
+            <label class="opponent">Соперник
+              <select id="opponent">
+                <option value="lenin" disabled>Ленин</option>
+                <option value="malyshev" selected>Малышев</option>
+                <option value="dummy">Манекен</option>
+              </select>
+            </label>
+          </div>
+          <div class="menu-buttons">
+            <button type="button" class="primary" id="play" disabled>Загрузка…</button>
+            <button type="button" class="secondary" id="versus" disabled>На двоих</button>
+            <button type="button" class="secondary" id="onlineButton" disabled>Онлайн</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="arena-strip"><span>ПРИЁМНЫЙ ПОКОЙ</span><button type="button" id="quit" hidden>В меню</button><span id="mode">ДО ДВУХ ПОБЕД</span></div>
+  </div>
+  <div class="network-bar" id="networkBar" hidden>
+    <span id="networkStatus" role="status"></span>
+    <button type="button" class="secondary" id="leaveOnline">Выйти из лобби</button>
+  </div>
+  <section class="touch-controls" aria-label="Сенсорное управление">
+    <div class="touch-movement">
+      <button type="button" data-input="left" aria-label="Движение влево">Влево</button>
+      <button type="button" data-input="right" aria-label="Движение вправо">Вправо</button>
+      <button type="button" data-input="jump">Прыжок</button>
+      <button type="button" data-input="block">Блок</button>
+    </div>
+    <div class="touch-actions">
+      <button type="button" data-input="punch" aria-label="Удар рукой">Рука</button>
+      <button type="button" data-input="kick" aria-label="Удар ногой">Нога</button>
+      <button type="button" id="touchSpecial" data-input="special">Осмотр</button>
+    </div>
+  </section>
+  <div class="below">
+    <section class="keyboard" aria-label="Управление с клавиатуры">
+      <div class="keys"><strong id="keysOneName">ЛЕНИН</strong><span><kbd>A</kbd><kbd>D</kbd> Шаг</span><span><kbd>W</kbd> Прыжок</span><span><kbd>S</kbd> Блок</span><span><kbd>F</kbd> Рука</span><span><kbd>G</kbd> Нога</span><span><kbd>H</kbd> <span id="keysOneSpecial">Осмотр</span></span></div>
+      <div class="keys player-two" id="playerTwo" hidden><strong id="keysTwoName">ИГРОК 2</strong><span><kbd>←</kbd><kbd>→</kbd> Шаг</span><span><kbd>↑</kbd> Прыжок</span><span><kbd>↓</kbd> Блок</span><span><kbd>J</kbd> Рука</span><span><kbd>K</kbd> Нога</span><span><kbd>L</kbd> <span id="keysTwoSpecial">Рывок</span></span></div>
+    </section>
+    <aside class="move-card"><strong id="moveTitle">Плановый осмотр</strong><span id="moveDescription">Подойди вплотную и нажми «Осмотр» или H. Захват пробивает блок.</span><span class="block-tip">Поймай удар в блок и сразу отвечай, пока соперник восстанавливается.</span></aside>
+  </div>
+</main>
+<dialog class="online-panel" id="onlinePanel" aria-labelledby="onlineTitle">
+  <header class="online-heading">
+    <h2 id="onlineTitle">Онлайн</h2>
+    <button type="button" id="onlineClose" class="secondary">Закрыть</button>
+  </header>
+  <p id="panelStatus" class="online-status" role="status"></p>
+  <section id="profileView" hidden>
+    <form id="profileForm">
+      <label for="nickname">Твой ник</label>
+      <div class="form-row">
+        <input id="nickname" name="nickname" minlength="2" maxlength="24" required autocomplete="nickname" placeholder="Как тебя звать?">
+        <button type="submit" class="primary">Сохранить</button>
+      </div>
+    </form>
+    <dl id="profileStats" class="profile-stats" hidden>
+      <div><dt>Победы</dt><dd id="profileWins">0</dd></div>
+      <div><dt>Поражения</dt><dd id="profileLosses">0</dd></div>
+    </dl>
+    <p id="statsHint" class="online-note" hidden>Считаются завершённые онлайн-матчи.</p>
+  </section>
+  <section id="lobbyHome" hidden>
+    <button type="button" class="primary" id="createLobby">Создать лобби</button>
+    <form id="joinLobby">
+      <label for="roomCode">Код лобби</label>
+      <div class="form-row">
+        <input id="roomCode" name="code" maxlength="8" required autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="8 символов">
+        <button type="submit" class="secondary">Войти</button>
+      </div>
+    </form>
+  </section>
+  <section id="lobbyView" hidden>
+    <div class="lobby-code">
+      <div><span>Код лобби</span><strong id="lobbyCode"></strong></div>
+      <button type="button" class="secondary" id="copyLobby">Копировать ссылку</button>
+    </div>
+    <p class="online-note" id="inviteHint">Сопернику нужен доступ к сайту и вход через ChatGPT.</p>
+    <a class="room-link" id="roomLink" hidden></a>
+    <div class="lobby-players">
+      <div><span>Ты</span><strong id="roomYou"></strong><small id="roomYourStatus"></small></div>
+      <div><span>Соперник</span><strong id="roomPeer"></strong><small id="roomPeerStatus"></small></div>
+    </div>
+    <label for="roomFighter">Твой боец</label>
+    <div class="form-row">
+      <select id="roomFighter"><option value="lenin">Ленин</option><option value="malyshev">Малышев</option></select>
+      <button type="button" class="primary" id="readyOnline" disabled>Готов</button>
+    </div>
+    <button type="button" class="secondary room-exit" id="leaveLobby">Выйти из лобби</button>
+  </section>
+</dialog>
+</body>
+</html>
