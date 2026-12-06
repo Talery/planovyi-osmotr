@@ -43,6 +43,7 @@ h1 em{font-style:normal;color:var(--orange)}
 .hot:not(:disabled):hover{background:var(--orange-light);color:#2d1920}
 .result{width:min(380px,87%);top:50%;left:50%;transform:translate(-50%,-50%);text-align:center}
 .call{position:absolute;pointer-events:none;inset:8% 4% auto;text-align:center;font-weight:950;text-transform:uppercase;font-size:clamp(1rem,4.2vw,3.15rem);line-height:1.05;color:#ffe6ad;letter-spacing:-.03em;text-shadow:0 4px #2a1520,1px 0 #2a1520,-1px 0 #2a1520,0 0 22px #000}
+.hold-hint{position:absolute;pointer-events:none;left:50%;bottom:4%;transform:translateX(-50%);border:1px solid var(--orange-light);border-radius:4px;padding:5px 9px;background:#211724e8;color:#ffe0a9;text-align:center;font-size:clamp(.73rem,2.5vw,1rem);font-weight:800;white-space:nowrap}
 .status-row{min-height:44px;padding:6px 11px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:7px;background:#1d1720;color:#d7b5b8;font-size:.76rem;font-weight:800;letter-spacing:.06em}
 .status-row strong{font-size:1.15rem;color:var(--orange-light);font-variant-numeric:tabular-nums}
 .status-row button{justify-self:end;min-height:29px;padding:4px 8px;font-size:.78rem}

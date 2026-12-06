@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#141217">
 <meta name="description" content="Аркадный реслинг на четверых. Собери друзей, хватай, бросай и побеждай удержанием.">
 <title>Плановый реслинг — Ночная смена</title>
-<link rel="stylesheet" href="wrestling.css?v=1">
-<script src="wrestling-core.js?v=1" defer></script>
-<script src="wrestling.js?v=1" defer></script>
+<link rel="stylesheet" href="wrestling.css?v=2">
+<script src="wrestling-core.js?v=2" defer></script>
+<script src="wrestling.js?v=2" defer></script>
 <script src="wrestling-online.js?v=1" defer></script>
 </head>
 <body>
@@ -22,6 +22,7 @@
     <div id="stage" class="stage" tabindex="-1">
       <canvas id="ring" width="1100" height="540" aria-label="Ринг с бойцами"></canvas>
       <div id="call" class="call" role="status"></div>
+      <div id="holdHint" class="hold-hint" role="status" hidden></div>
       <div id="menu" class="menu">
         <p class="eyebrow">КАЖДЫЙ ЗА СЕБЯ · ДО 4 БОЙЦОВ</p>
         <h2>На ринг!</h2>
@@ -56,10 +57,10 @@
     </div>
   </div>
   <section class="help" aria-label="Правила и управление">
-    <div class="rules"><h2>Как победить</h2><p>Сбей соперника с ног ударом или захватом. Подойди и удержи его до счёта «три». Лежишь под удержанием — жми «Удар» несколько раз. Третий боец может сорвать удержание ударом.</p><p>Последний на ринге побеждает. Когда время истекает, побеждает боец с наибольшим запасом здоровья.</p></div>
+    <div class="rules"><h2>Как победить</h2><p>Зажми направление, чтобы разогнаться. Удар с разбега сбивает с ног. Из захвата можно вырваться до броска: быстро жми «Удар».</p><p>Удержи упавшего соперника до счёта «три». Снизу жми «Удар», чтобы вырваться. Третий боец может сорвать захват или удержание. Побеждает последний на ринге. Если время истекло, решает запас здоровья.</p></div>
     <div class="keys"><h2>Управление</h2>
       <div class="key-scroll"><table><thead><tr><th>Действие</th><th>Игрок 1</th><th>Игрок 2</th><th>Игрок 3</th><th>Игрок 4</th><th>Геймпад</th></tr></thead>
-      <tbody><tr><th>Движение</th><td>WASD</td><td>↑←↓→</td><td>TFGH</td><td>IJKL</td><td>Стик / крестовина</td></tr>
+      <tbody><tr><th>Шаг / бег при удержании</th><td>WASD</td><td>↑←↓→</td><td>TFGH</td><td>IJKL</td><td>Стик / крестовина</td></tr>
       <tr><th>Удар · захват</th><td>Z · X</td><td>1 · 2 <small>на NumPad</small></td><td>V · B</td><td>O · P</td><td>A · X</td></tr>
       <tr><th>Удержание · спец</th><td>C · Shift</td><td>3 · 0 <small>на NumPad</small></td><td>N · R</td><td>U · Y</td><td>B · Y</td></tr></tbody></table></div>
       <p>В онлайне каждый использует раскладку игрока 1, сенсорные кнопки или свой геймпад. Подключённые геймпады занимают места по порядку.</p>

@@ -2,10 +2,11 @@
 
 (() => {
   const $ = id => document.getElementById(id);
-  const { roster, colors, bounds, actions, emptyInput, createMatch, step } = window.wrestlingCore;
+  const { roster, colors, bounds, actions, grappleTime, riseTime, emptyInput, createMatch, restore, step } = window.wrestlingCore;
   const canvas = $("ring");
   const ctx = canvas.getContext("2d");
   const stage = $("stage");
+  const holdHint = $("holdHint");
   const localCount = $("localCount");
   const touch = $("touch");
   const audioToggle = $("audio");
@@ -43,6 +44,8 @@
   }
 
   const crowd = loadImage("wrestling-crowd.webp");
+  const motion = loadImage("wrestling-motion.webp");
+  const motionColumns = { stride:0, sprint:1, rise:2, floor:3 };
   for (const fighter of roster) {
     const id = fighter.id;
     loaded[id] = {
@@ -159,6 +162,12 @@
       called = word;
       $("call").textContent = word;
     }
+    const controlled = hold => network ? hold.b === network.slot : !match.actors[hold.b]?.bot;
+    const grapple = mode === "match" && match.grapples.find(controlled);
+    const pin = mode === "match" && match.pins.find(controlled);
+    const prompt = grapple || pin ? "P" + ((grapple || pin).b + 1) + " · Жми «Удар», чтобы вырваться" : "";
+    if (holdHint.textContent !== prompt) holdHint.textContent = prompt;
+    holdHint.hidden = !prompt;
   }
 
   function preview() {
@@ -272,14 +281,16 @@
   function playSound(kind) {
     if (!sound || sound.state !== "running" || audioToggle.getAttribute("aria-pressed") !== "true") return;
     const bell = kind === "bell";
+    const slam = kind === "slam";
+    const rope = kind === "rope";
     const now = sound.currentTime;
     const osc = sound.createOscillator();
     const gain = sound.createGain();
-    osc.type = bell ? "triangle" : "square";
-    osc.frequency.setValueAtTime(bell ? 768 : kind === "slam" ? 96 : 148,now);
-    osc.frequency.exponentialRampToValueAtTime(bell ? 481 : 48,now + .14);
-    gain.gain.setValueAtTime(.075,now);
-    gain.gain.exponentialRampToValueAtTime(.001,now + (bell ? .26 : .115));
+    osc.type = bell || rope ? "triangle" : "square";
+    osc.frequency.setValueAtTime(bell ? 768 : rope ? 224 : slam ? 81 : 148,now);
+    osc.frequency.exponentialRampToValueAtTime(bell ? 481 : rope ? 136 : 48,now + .14);
+    gain.gain.setValueAtTime(slam ? .11 : .075,now);
+    gain.gain.exponentialRampToValueAtTime(.001,now + (bell ? .26 : slam ? .17 : .115));
     osc.connect(gain).connect(sound.destination);
     osc.start(now);
     osc.stop(now + .28);
@@ -374,29 +385,75 @@
   }
 
   function figure(actor) {
-    if (!actor || actor.out) return;
+    if (!actor || (actor.out && (actor.leaving ?? 1) > .72)) return;
     const position = positions[actor.slot] || actor;
     const [x,y,scale] = point(position.x,position.y);
     const pin = match.pins.find(hold => hold.a === actor.slot || hold.b === actor.slot);
-    const down = actor.down > 0 || pin?.b === actor.slot;
+    const grapple = match.grapples.find(hold => hold.a === actor.slot || hold.b === actor.slot);
+    const fall = actor.fall;
+    const airborne = fall && fall.age < fall.air;
     const onTop = pin?.a === actor.slot;
+    const pinned = pin?.b === actor.slot;
+    const down = actor.down > 0 || pinned || actor.out;
+    const rising = down && !pinned && !actor.out && !airborne && actor.down < riseTime;
     const catalog = byFighter[actor.fighter];
     const attack = actor.attack;
-    const pose = attack?.type === "special" ? "special" : attack?.type === "strike" ? "punch"
-      : attack?.type === "grab" ? "block" : onTop || (actor.pace && Math.floor(elapsed * 10) % 2) ? "knee" : "idle";
+    const gait = Math.floor((actor.gait || 0) * 4) % 4;
+    const attackPose = attack?.type === "special" ? "special"
+      : attack?.type === "throw" ? (attack.age < .15 ? "knee" : "punch")
+      : attack?.type === "strike" ? (attack.age < .07 ? "block" : "punch")
+      : attack?.type === "grab" ? (attack.age < .13 ? "block" : "punch") : "idle";
+    const pose = airborne ? (fall.age < fall.air * .52 ? "block" : "knee")
+      : grapple ? (grapple.b === actor.slot ? "block" : "punch")
+      : onTop ? "knee" : attackPose;
     const image = loaded[actor.fighter][pose];
-    const bounce = reduced || down || attack ? 0 : Math.sin(elapsed * (actor.pace ? 22 : 4) + actor.slot) * (actor.pace ? 3 : 1.4);
+    let motionPose;
+    if (rising) motionPose = "rise";
+    else if (down && !airborne) motionPose = "floor";
+    else if (!airborne && !attack && !grapple && !onTop && actor.pace) {
+      if (actor.running) motionPose = gait % 2 === 0 ? "stride" : "sprint";
+      else if (gait % 2 === 0) motionPose = "stride";
+    }
+    const heightInAir = airborne ? Math.sin(Math.PI * fall.age / fall.air) * (fall.air > .3 ? 50 : 24) : 0;
+    const bounce = reduced || down || attack || grapple || onTop ? 0 : actor.pace
+      ? Math.abs(Math.sin((actor.gait || 0) * Math.PI * 2)) * (actor.running ? 5 : 2)
+      : Math.sin(elapsed * 4 + actor.slot) * 1.4;
+    const struggle = reduced ? 0 : grapple ? Math.sin(grapple.age * 32) * (grapple.b === actor.slot ? 7 : 3) : 0;
     ctx.save();
+    if (actor.out) ctx.globalAlpha = Math.max(0,1 - (actor.leaving || 0) / .72);
     ctx.fillStyle = "#24233269";
     ctx.beginPath();
-    ctx.ellipse(x,y+1,down ? 53*scale : 35*scale,8*scale,0,0,Math.PI*2);
+    ctx.ellipse(x,y+1,down && !airborne && !rising ? 55*scale : 35*scale,8*scale,0,0,Math.PI*2);
     ctx.fill();
-    if (image.complete && image.naturalWidth) {
-      const height = catalog.height * scale * (onTop ? .63 : 1);
+    const fallDirection = fall?.direction || -actor.face;
+    if (motionPose && motion.complete && motion.naturalWidth) {
+      const tile = 192;
+      const row = roster.indexOf(catalog);
+      const dimension = catalog.height * scale / 184;
+      const face = motionPose === "floor" ? -fallDirection : actor.face;
+      const lift = rising ? (1 - actor.down / riseTime) * 8 * scale : 0;
+      ctx.translate(x,y-bounce-lift);
+      ctx.scale(face,1);
+      if (actor.pace && !actor.running && motionPose === "stride") ctx.scale(.79,1);
+      ctx.drawImage(motion,motionColumns[motionPose]*tile,row*208,tile,208,
+        -tile*dimension/2,-203*dimension,tile*dimension,208*dimension);
+    } else if (image.complete && image.naturalWidth) {
+      const height = catalog.height * scale * (onTop ? .61 : 1);
       const width = height * image.naturalWidth / image.naturalHeight;
-      ctx.translate(x,y-bounce);
-      if (down) { ctx.translate(-42*scale,-2); ctx.rotate(1.48); }
-      if (onTop) ctx.rotate(.35*actor.face);
+      ctx.translate(x+struggle,y-bounce-heightInAir);
+      if (airborne) {
+        const progress = fall.age / fall.air;
+        ctx.translate(0,-height*.36);
+        ctx.rotate(fallDirection*(.26+progress*1.35));
+        ctx.translate(0,height*.36);
+      } else if (down && !rising) {
+        ctx.translate(-fallDirection*42*scale,-2);
+        ctx.rotate(fallDirection*1.48);
+      } else if (onTop) ctx.rotate(.48*actor.face);
+      else if (grapple) ctx.rotate(grapple.b === actor.slot ? -.13*actor.face : .2*actor.face);
+      else if (attack?.type === "throw") ctx.rotate(actor.face * Math.sin(Math.PI * attack.age / attack.end) * .48);
+      else if (actor.lock && !attack) ctx.rotate(-actor.face*.17);
+      else if (actor.pace) ctx.rotate(actor.face*.07);
       ctx.scale(actor.face*catalog.facing,1);
       ctx.drawImage(image,-width*(pose === "punch" ? .38 : .5),-height,width,height);
     } else {
@@ -404,9 +461,10 @@
       ctx.fillRect(x-18,y-90,36,90);
     }
     ctx.restore();
-    if (mode !== "menu" || !down) {
+    if (!actor.out && (mode !== "menu" || !down)) {
       ctx.save();
-      const labelY = down ? y-33 : onTop ? y-78 : y-145*scale;
+      const labelY = airborne ? y-90*scale-heightInAir : rising ? y-104*scale :
+        down ? y-33 : onTop ? y-78 : y-145*scale;
       ctx.fillStyle = "#231521";
       ctx.fillRect(x-15,labelY,30,17);
       ctx.fillStyle = colors[actor.slot];
@@ -451,14 +509,16 @@
       const [x,y] = point(effect.x,effect.y);
       const rate = 1-effect.time/.32;
       const radius = 8+rate*42;
-      const center = effect.kind === "slam" ? y-15 : y-75;
+      const low = effect.kind !== "hit";
+      const center = low ? y-10 : y-75;
       ctx.save();
       ctx.globalAlpha = 1-rate;
       ctx.lineWidth = 2;
       for (let index=0;index<7;index++) {
         const angle = index * 2*Math.PI/7;
-        line(x+Math.cos(angle)*radius*.6,center+Math.sin(angle)*radius*.6,
-          x+Math.cos(angle)*radius,center+Math.sin(angle)*radius,"#ffdb86",2);
+        const spread = low ? radius*.34 : radius;
+        line(x+Math.cos(angle)*radius*.6,center+Math.sin(angle)*spread*.6,
+          x+Math.cos(angle)*radius,center+Math.sin(angle)*spread,effect.kind === "rope" ? "#ff8360" : "#ffdb86",2);
       }
       ctx.restore();
     }
@@ -476,13 +536,17 @@
     drawItems();
     drawEffects();
     ropes(true);
-    for (const pin of match.pins) {
-      const target = match.actors[pin.b];
+    for (const hold of [...match.pins,...match.grapples]) {
+      const target = positions[hold.b] || match.actors[hold.b];
       const [x,y] = point(target.x,target.y);
+      const top = y + 13;
       ctx.fillStyle = "#2c1d2a";
-      ctx.fillRect(x-33,y+11,66,6);
-      ctx.fillStyle = colors[pin.b];
-      ctx.fillRect(x-32,y+12,64*Math.min(1,pin.escape/pin.required),4);
+      ctx.fillRect(x-34,top-2,68,12);
+      ctx.fillStyle = colors[hold.b];
+      ctx.fillRect(x-32,top,64*Math.min(1,hold.escape/hold.required),4);
+      ctx.fillStyle = "#f8bc86";
+      const timeLeft = hold.age === undefined ? 1-hold.elapsed/3 : 1-hold.age/grappleTime;
+      ctx.fillRect(x-32,top+6,64*Math.max(0,timeLeft),2);
     }
   }
 
@@ -516,8 +580,11 @@
         !state.actors.every((actor,slot) => actor === null ? match.actors[slot] === null :
           match.actors[slot]?.fighter === actor.fighter && actor.slot === slot &&
           [actor.x,actor.y,actor.hp,actor.power,actor.face].every(Number.isFinite)) ||
-        !Array.isArray(state.items) || !Array.isArray(state.effects) || !Array.isArray(state.pins)) return;
-    match = state;
+        !Array.isArray(state.items) || !Array.isArray(state.effects) || !Array.isArray(state.pins) ||
+        (state.grapples !== undefined && (!Array.isArray(state.grapples) || state.grapples.length > 2 ||
+          state.grapples.some(hold => !hold || !state.actors[hold.a] || !state.actors[hold.b] ||
+            ![hold.age,hold.escape,hold.required].every(Number.isFinite) || hold.required <= 0)))) return;
+    match = restore(state);
     if (mode === "match" && match.winner !== null) showResult();
   }
 

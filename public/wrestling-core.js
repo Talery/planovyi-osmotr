@@ -11,6 +11,9 @@ globalThis.wrestlingCore = (() => {
   const actions = ["strike", "grab", "pin", "special"];
   const colors = roster.map(fighter => fighter.color);
   const timeLimit = 180;
+  const grappleTime = 1.08;
+  const runTime = .31;
+  const riseTime = .26;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const gap = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) * 1.38);
   const initial = [[300,78],[800,78],[300,193],[800,193]];
@@ -22,13 +25,25 @@ globalThis.wrestlingCore = (() => {
     return {
       slot, x, y, fighter: character.id, nickname: entry.nickname || character.name, bot: Boolean(entry.bot),
       hp: 100, power: 33, face: slot % 2 ? -1 : 1, vx: 0, vy: 0,
-      down: 0, lock: 0, attack: null, out: false, pins: 0, pace: 0
+      down: 0, lock: 0, attack: null, out: false, pins: 0, pace: 0,
+      moveX: 0, moveY: 0, runCharge: 0, running: false, gait: 0, fall: null, leaving: 0
     };
   }
 
   function createMatch(entries) {
     return { version: 1, tick: 0, time: timeLimit, actors: entries.map((entry, slot) => entry ? actor(slot, entry) : null),
-      pins: [], items: [], effects: [], word: "", wordTime: 0, winner: null, method: "" };
+      pins: [], grapples: [], items: [], effects: [], word: "", wordTime: 0, winner: null, method: "" };
+  }
+
+  function restore(match) {
+    match.grapples ??= [];
+    for (const fighter of match.actors) {
+      if (!fighter) continue;
+      fighter.runCharge ??= 0;
+      fighter.gait ??= 0;
+      fighter.leaving ??= 0;
+    }
+    return match;
   }
 
   function say(match, word, time = 1) {
@@ -45,19 +60,45 @@ globalThis.wrestlingCore = (() => {
     b.lock = .18;
   }
 
-  function hurt(match, actor, target, damage, knockdown) {
+  function grappleOf(match, slot) {
+    return match.grapples.find(grapple => grapple.a === slot || grapple.b === slot);
+  }
+
+  function endGrapple(match, grapple) {
+    match.grapples = match.grapples.filter(other => other !== grapple);
+    const a = match.actors[grapple.a];
+    const b = match.actors[grapple.b];
+    a.attack = null;
+    a.lock = .25;
+    b.lock = .15;
+    a.vx = -grapple.direction * 100;
+    b.vx = grapple.direction * 125;
+  }
+
+  function hurt(match, actor, target, damage, knockdown, air = .26) {
     const pin = match.pins.find(hold => hold.a === target.slot);
     if (pin) {
       unpin(match, pin);
       say(match, "Удержание сорвано!");
     }
+    const grapple = grappleOf(match,target.slot);
+    if (grapple) {
+      endGrapple(match,grapple);
+      say(match, "Захват сорван!");
+    }
     target.hp = Math.max(0, target.hp - damage);
     target.attack = null;
     target.lock = knockdown ? .28 : .17;
-    target.down = Math.max(target.down, knockdown, target.hp === 0 ? 1.15 : 0);
+    const down = Math.max(knockdown,target.hp === 0 ? 1.15 : 0);
+    if (down && !target.down) {
+      const direction = Math.sign(target.x - actor.x) || actor.face;
+      target.fall = { age:0, air, direction };
+      if (Math.abs(target.vx) < 85) target.vx = direction * 164;
+    }
+    target.down = Math.max(target.down,down);
     actor.power = Math.min(100, actor.power + damage * .55);
     target.power = Math.min(100, target.power + damage * .35);
-    match.effects.push({ x: target.x, y: target.y, time: .32, kind: knockdown ? "slam" : "hit" });
+    match.effects.push({ x: target.x, y: target.y, time: .28, kind: "hit" });
   }
 
   function nearest(match, actor, max, accepts) {
@@ -78,7 +119,9 @@ globalThis.wrestlingCore = (() => {
   }
 
   function startPin(match, actor) {
-    const opponent = nearest(match, actor, 82, target => target.down > .12 && !match.pins.some(pin => pin.a === target.slot || pin.b === target.slot));
+    const opponent = nearest(match, actor, 82, target => target.down > .12 &&
+      (!target.fall || target.fall.age >= target.fall.air) &&
+      !match.pins.some(pin => pin.a === target.slot || pin.b === target.slot));
     if (!opponent) return;
     const direction = actor.x <= opponent.x ? -1 : 1;
     actor.x = clamp(opponent.x + direction * 33, bounds.left, bounds.right);
@@ -90,20 +133,52 @@ globalThis.wrestlingCore = (() => {
     say(match, "Удержание!", .68);
   }
 
-  function resolveAttack(match, actor, type) {
+  function startGrapple(match, actor, target) {
+    const direction = actor.face;
+    const middle = clamp((actor.x + target.x) / 2,bounds.left+31,bounds.right-31);
+    actor.x = middle - direction * 31;
+    target.x = middle + direction * 31;
+    actor.y = target.y = (actor.y + target.y) / 2;
+    target.face = -direction;
+    actor.vx = actor.vy = target.vx = target.vy = 0;
+    actor.attack = target.attack = null;
+    match.grapples.push({ a:actor.slot,b:target.slot,direction,age:0,escape:0,required:target.hp > 45 ? 4 : 5 });
+    say(match,"Захват!",.64);
+  }
+
+  function advanceGrapples(match,dt) {
+    for (const grapple of match.grapples.slice()) {
+      grapple.age += dt;
+      if (grapple.escape >= grapple.required) {
+        endGrapple(match,grapple);
+        say(match,"Вырвался из захвата!",.9);
+      } else if (grapple.age >= grappleTime) {
+        const actor = match.actors[grapple.a];
+        const target = match.actors[grapple.b];
+        endGrapple(match,grapple);
+        actor.lock = 0;
+        actor.vx = 0;
+        actor.attack = { type:"throw", age:0, end:.4, hit:true };
+        target.vx = grapple.direction * 424;
+        hurt(match,actor,target,19,1.67,.43);
+        say(match,"Бросок!",.68);
+      }
+    }
+  }
+
+  function resolveAttack(match, actor, attack) {
+    const {type, running} = attack;
     const canHit = target => !protectedTarget(match, target);
-    const target = nearest(match, actor, type === "strike" ? 100 : 82, canHit);
+    const target = nearest(match, actor, type === "strike" ? (running ? 118 : 100) : 82,
+      type === "grab" ? target => canHit(target) && !target.down &&
+        !grappleOf(match,target.slot) && !match.pins.some(pin => pin.a === target.slot) : canHit);
     if (target) actor.face = Math.sign(target.x - actor.x) || actor.face;
     if (type === "strike") {
-      if (target) hurt(match, actor, target, 9, target.hp <= 66 ? 1.16 : 0);
+      if (target) hurt(match,actor,target,running ? 13 : 9,running || target.hp <= 66 ? 1.16 : 0);
       return;
     }
     if (type === "grab") {
-      if (!target || target.down) return;
-      target.vx = actor.face * 378;
-      target.vy = (target.y - actor.y) * 2.9;
-      hurt(match, actor, target, 16, 1.55);
-      say(match, "Бросок!", .55);
+      if (target) startGrapple(match,actor,target);
       return;
     }
     const spec = roster.find(fighter => fighter.id === actor.fighter);
@@ -127,6 +202,12 @@ globalThis.wrestlingCore = (() => {
 
   function botInput(match, actor) {
     const input = emptyInput();
+    const grapple = grappleOf(match,actor.slot);
+    if (grapple) {
+      const interval = actor.hp > 45 ? 8 : 12;
+      if (grapple.b === actor.slot && grapple.age > .10 && (match.tick + actor.slot) % interval === 0) input.taps[0] = 1;
+      return input;
+    }
     const held = match.pins.find(pin => pin.b === actor.slot);
     if (held) {
       if (match.tick % (actor.hp > 48 ? 6 : 12) === 0) input.taps[0] = 1;
@@ -147,55 +228,99 @@ globalThis.wrestlingCore = (() => {
   }
 
   function moveActor(match, actor, input, dt) {
-    if (actor.out) return;
-    actor.down = Math.max(0, actor.down - dt);
+    if (actor.out) {
+      actor.leaving += dt;
+      return;
+    }
     actor.lock = Math.max(0, actor.lock - dt);
     actor.power = Math.min(100, actor.power + dt * 1.8);
+    const grapple = grappleOf(match,actor.slot);
+    if (grapple) {
+      actor.pace = 0;
+      actor.runCharge = 0;
+      actor.running = false;
+      if (grapple.b === actor.slot) grapple.escape += input.taps[0];
+      return;
+    }
     const held = match.pins.find(pin => pin.b === actor.slot);
     if (held) {
       held.escape += input.taps[0] + input.taps[1] + input.taps[2] + input.taps[3];
       return;
     }
     if (match.pins.some(pin => pin.a === actor.slot)) return;
+    const wasDown = actor.down > 0;
+    actor.down = Math.max(0,actor.down - dt);
+    if (actor.fall) {
+      const { age, air } = actor.fall;
+      actor.fall.age += dt;
+      if (age < air && actor.fall.age >= air) {
+        match.effects.push({ x:actor.x,y:actor.y,time:.32,kind:"slam" });
+      }
+      if (!actor.down) actor.fall = null;
+    }
     actor.x = clamp(actor.x + actor.vx * dt, bounds.left, bounds.right);
     actor.y = clamp(actor.y + actor.vy * dt, bounds.top, bounds.bottom);
     if (Math.abs(actor.vx) > 140 && (actor.x === bounds.left || actor.x === bounds.right)) {
       actor.vx *= -.44;
       actor.down = Math.max(actor.down, .7);
-      match.effects.push({ x: actor.x, y: actor.y, time: .28, kind: "slam" });
+      match.effects.push({ x: actor.x, y: actor.y, time: .28, kind: "rope" });
     }
     actor.vx *= Math.pow(.025, dt);
     actor.vy *= Math.pow(.025, dt);
     actor.pace = 0;
-    if (actor.down || actor.lock) return;
+    if (wasDown || actor.down || actor.lock) {
+      actor.runCharge = 0;
+      actor.running = false;
+      return;
+    }
     if (actor.attack) {
       const attack = actor.attack;
       attack.age += dt;
+      if (attack.running && attack.age < attack.contact) {
+        actor.x = clamp(actor.x + actor.moveX * 168 * dt,bounds.left,bounds.right);
+        actor.y = clamp(actor.y + actor.moveY * 105 * dt,bounds.top,bounds.bottom);
+      }
       if (!attack.hit && attack.age >= attack.contact) {
         attack.hit = true;
-        resolveAttack(match, actor, attack.type);
+        resolveAttack(match,actor,attack);
       }
-      if (actor.attack && attack.age >= attack.end) actor.attack = null;
+      if (actor.attack === attack && attack.age >= attack.end) actor.attack = null;
       return;
     }
     const [strike, grab, pin, special] = input.taps;
+    const wasRunning = actor.running;
+    actor.running = false;
     if (special && actor.power >= 65) {
       actor.power -= 65;
       actor.attack = { type: "special", age: 0, contact: .21, end: .55, hit: false };
     } else if (pin) startPin(match, actor);
     else if (grab) actor.attack = { type: "grab", age: 0, contact: .23, end: .53, hit: false };
-    else if (strike) actor.attack = { type: "strike", age: 0, contact: .11, end: .32, hit: false };
+    else if (strike) actor.attack = { type: "strike", age: 0, contact: .11, end: wasRunning ? .39 : .32, hit: false, running:wasRunning };
     else {
-      const speed = 233 / (input.x && input.y ? Math.SQRT2 : 1);
+      const continuing = input.x * actor.moveX + input.y * actor.moveY > 0;
+      const moving = Boolean(input.x || input.y);
+      actor.runCharge = moving ? Math.min(.56,(continuing ? actor.runCharge : 0) + dt) : 0;
+      actor.moveX = input.x;
+      actor.moveY = input.y;
+      const speed = (196 + 154 * clamp((actor.runCharge - .18) / .32,0,1)) / (input.x && input.y ? Math.SQRT2 : 1);
+      const x = actor.x;
+      const y = actor.y;
       actor.x = clamp(actor.x + input.x * speed * dt, bounds.left, bounds.right);
       actor.y = clamp(actor.y + input.y * speed * .67 * dt, bounds.top, bounds.bottom);
       if (input.x) actor.face = Math.sign(input.x);
-      actor.pace = Math.abs(input.x) + Math.abs(input.y);
+      if (actor.x !== x || actor.y !== y) {
+        actor.pace = 1;
+        actor.running = actor.runCharge >= runTime;
+        actor.gait += dt * (actor.running ? 3.85 : 2.35);
+      }
+      if (!moving || !actor.pace) actor.runCharge = 0;
+      return;
     }
+    actor.runCharge = 0;
   }
 
   function separate(match) {
-    const locked = new Set(match.pins.flatMap(pin => [pin.a, pin.b]));
+    const locked = new Set([...match.pins,...match.grapples].flatMap(hold => [hold.a,hold.b]));
     for (const a of match.actors) {
       if (!a || a.out || a.down || locked.has(a.slot)) continue;
       for (const b of match.actors.slice(a.slot + 1)) {
@@ -256,6 +381,7 @@ globalThis.wrestlingCore = (() => {
     }
     separate(match);
     advanceItems(match, dt);
+    advanceGrapples(match,dt);
     advancePins(match, dt);
     const survivors = match.actors.filter(actor => actor && !actor.out);
     if (survivors.length === 1 || !match.time) {
@@ -267,5 +393,5 @@ globalThis.wrestlingCore = (() => {
     return match;
   }
 
-  return { roster, colors, bounds, actions, emptyInput, createMatch, step };
+  return { roster, colors, bounds, actions, grappleTime, riseTime, emptyInput, createMatch, restore, step };
 })();
