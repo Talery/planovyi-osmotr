@@ -21,6 +21,9 @@ const STEP = 1 / 120;
 const DICE_FLIGHT = .47;
 const DICE_LIFETIME = DICE_FLIGHT + 1.35;
 const DICE_RADIUS = 37;
+const WALK_CYCLE = 86;
+const FALL_TIME = .46;
+const MOTION_CELL = { width: 192, height: 214, bodyHeight: 190, baseline: 208 };
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const sprites = {};
 const held = new Map();
@@ -83,12 +86,13 @@ const roster = {
   dummy: { name: "Манекен", facing: -1, height: 239, special: "rush", button: "Рывок" }
 };
 const selectedFighters = ["lenin", "malyshev"];
+const motionColumns = Object.keys(roster);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 function makeFighter(index) {
   return { index, id: (onlineMatch?.fighters || selectedFighters)[index], x: index ? 650 : 374, y: 0, vy: 0, face: index ? -1 : 1, life: 100,
     move: null, bufferedAttack: null, stun: 0, guardStun: 0, rebound: 0, cooldown: 0, guard: false,
-    walk: 0, recoil: 0, grabbed: 0, fall: 0 };
+    walk: 0, stride: 0, recoil: 0, grabbed: 0, fall: 0, fallDirection: 0 };
 }
 
 function loadSprite(key, path) {
@@ -239,6 +243,7 @@ function tone(kind) {
     toss: [290, 585, .15, "triangle", .08],
     splut: [194, 54, .22, "sawtooth", .07],
     ko: [210, 48, .35, "triangle", .12],
+    land: [106, 39, .14, "triangle", .10],
     air: [185, 126, .075, "triangle", .045]
   };
   const [from, to, duration, type, level] = settings[kind];
@@ -496,6 +501,16 @@ function separate() {
   second.x = first.x + 58;
 }
 
+function advanceWalk(actor, previousX) {
+  const distance = actor.x - previousX;
+  if (!actor.walk || actor.y || Math.sign(distance) !== actor.walk) {
+    actor.walk = 0;
+    actor.stride = 0;
+    return;
+  }
+  actor.stride = (actor.stride + distance * actor.face / WALK_CYCLE + 1) % 1;
+}
+
 function findContact(attacker, target) {
   const attack = attacker.move;
   if (!attack || attack.checked) return null;
@@ -573,6 +588,7 @@ function impact(hit) {
   const { attacker, target, move, type, blocked, direction } = hit;
   const special = type === "special";
   const damage = blocked ? Math.ceil(move.harm * .18) : move.harm;
+  if (target.life > 0 && target.life <= damage) target.fallDirection = direction;
   target.life = Math.max(0, target.life - damage);
   target.move = null;
   if (blocked) {
@@ -606,6 +622,29 @@ function impact(hit) {
   updateHud();
 }
 
+function advanceKnockouts(dt) {
+  for (const actor of fighters) {
+    if (actor.life) {
+      if (actor.move) {
+        actor.move.age += dt;
+        if (actor.move.age >= moves[actor.move.type].end) actor.move = null;
+      }
+      continue;
+    }
+    if (actor.fall === 1) continue;
+    const direction = actor.fallDirection || -actor.face;
+    actor.fall = Math.min(1, actor.fall + dt / FALL_TIME);
+    actor.x = clamp(actor.x + direction * 113 * (1 - actor.fall) * dt, 51, WORLD - 51);
+    actor.y = actor.fall === 1 ? 0 : Math.max(0, actor.y - (175 + 390 * actor.fall) * dt);
+    if (actor.fall === 1) {
+      const margin = roster[actor.id].height / 2;
+      effects.push({ x: clamp(actor.x, margin, WORLD - margin), y: FLOOR, age: 0, type: "land", blocked: false, direction });
+      shake = Math.max(shake, 5);
+      tone("land");
+    }
+  }
+}
+
 function simulate(dt) {
   elapsed += dt;
   shake = Math.max(0, shake - 26 * dt);
@@ -617,7 +656,7 @@ function simulate(dt) {
   }
   if (phase === "ready" || phase === "result") {
     delay -= dt;
-    if (phase === "result") for (const actor of fighters) if (!actor.life) actor.fall = Math.min(1, actor.fall + dt * 3.2);
+    if (phase === "result") advanceKnockouts(dt);
     if (delay > 0) return;
     if (phase === "ready") {
       phase = "fight";
@@ -637,10 +676,14 @@ function simulate(dt) {
   timeLeft = Math.max(0, timeLeft - dt);
   if (before !== Math.ceil(timeLeft)) byId("timer").textContent = Math.ceil(timeLeft);
   const [a, b] = fighters;
+  const ax = a.x;
+  const bx = b.x;
   const bInput = onlineMatch ? remoteCommands() : mode === "cpu" ? cpuCommands(b, a, dt) : commands(1);
   updateFighter(a, b, commands(0), dt);
   updateFighter(b, a, bInput, dt);
   separate();
+  advanceWalk(a, ax);
+  advanceWalk(b, bx);
   const contacts = [findContact(a, b), findContact(b, a)];
   for (const hit of contacts) if (hit) impact(hit);
   advanceCandies(dt);
@@ -688,6 +731,46 @@ function fighterPose(actor) {
   return "punch";
 }
 
+function drawMotion(actor, row, facing, height) {
+  const { width, height: cellHeight, bodyHeight, baseline } = MOTION_CELL;
+  const scale = height / bodyHeight;
+  ctx.scale(facing, 1);
+  ctx.drawImage(sprites.motion, motionColumns.indexOf(actor.id) * width, row * cellHeight, width, cellHeight,
+    -width * scale / 2, -baseline * scale, width * scale, cellHeight * scale);
+}
+
+function drawKnockout(actor, fighter) {
+  const { x, y, fall, face, id } = actor;
+  const direction = actor.fallDirection || -face;
+  const height = fighter.height;
+  const resting = fall >= .91 || (REDUCED_MOTION && !y);
+  ctx.save();
+  if (resting && sprites.motion) {
+    const floorX = clamp(x, height / 2, WORLD - height / 2);
+    ctx.translate(floorX, FLOOR - y);
+    drawMotion(actor, 2, -direction, height);
+  } else {
+    const progress = REDUCED_MOTION ? fall : Math.pow(fall, .82);
+    const tilt = direction * progress * Math.PI / 2;
+    const lift = REDUCED_MOTION ? 0 : Math.sin(fall * Math.PI) * 29;
+    const image = (fall < .29 ? sprites[id + "-block"] : null) || sprites[id];
+    if (image) {
+      const width = height * image.width / image.height;
+      const sin = Math.abs(Math.sin(tilt));
+      const cos = Math.cos(tilt);
+      const margin = (width * cos + height * sin) / 2;
+      const heightScale = 1 - .57 * clamp((progress - .52) / .48, 0, 1);
+      const depth = heightScale * (height * cos + width * sin) / 2;
+      ctx.translate(clamp(x, margin, WORLD - margin), FLOOR - y - lift - depth);
+      ctx.scale(1, heightScale);
+      ctx.rotate(tilt);
+      ctx.scale(face * fighter.facing, 1);
+      ctx.drawImage(image, -width / 2, -height / 2, width, height);
+    }
+  }
+  ctx.restore();
+}
+
 function drawFighter(actor) {
   const { id, index, x, y, face, walk, stun, guardStun, rebound, grabbed, fall, move } = actor;
   const fighter = roster[id];
@@ -697,15 +780,27 @@ function drawFighter(actor) {
   ctx.fillStyle = "#070b10";
   ctx.globalAlpha = .38 - Math.min(y * .0021, .25);
   ctx.beginPath();
-  ctx.ellipse(x, FLOOR + 4, fall ? 89 : 57 - y * .14, 8, 0, 0, Math.PI * 2);
+  const shadowX = actor.life ? x : clamp(x, 51 + 60 * fall, WORLD - 51 - 60 * fall);
+  ctx.ellipse(shadowX, FLOOR + 4, 57 - y * .14 + fall * 38, 8, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+  if (!actor.life) {
+    drawKnockout(actor, fighter);
+    return;
+  }
   if (!image) return;
+  if (sprites.motion && walk && pose === "idle" && !move && !stun && !rebound && !y) {
+    const bob = REDUCED_MOTION ? 0 : Math.abs(Math.sin(actor.stride * Math.PI * 2)) * 2;
+    ctx.save();
+    ctx.translate(x, FLOOR - bob);
+    drawMotion(actor, actor.stride < .5 ? 0 : 1, face, fighter.height);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.translate(x, FLOOR - y - (grabbed ? Math.sin(grabbed * 8) * 16 : 0));
-  if (fall) ctx.rotate(-face * fall * 1.27);
-  if (stun && !fall) ctx.rotate(-face * (grabbed ? .24 : .12));
-  if (rebound && !stun && !fall) ctx.rotate(-face * .24 * Math.min(1, rebound / .17));
+  if (stun) ctx.rotate(-face * (grabbed ? .24 : .12));
+  if (rebound && !stun) ctx.rotate(-face * .24 * Math.min(1, rebound / .17));
   if (guardStun) ctx.rotate(-face * .08 * (guardStun / .075));
   if (move && !move.checked && pose === "idle") ctx.rotate(-face * Math.min(.10, move.age * 1.05));
   const shownFace = grabbed ? -face : face;
@@ -737,6 +832,15 @@ function drawEffects() {
     ctx.save();
     ctx.translate(x, y);
     ctx.globalAlpha = 1 - fraction;
+    if (type === "land") {
+      ctx.strokeStyle = "#efe2ad";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 18 + fraction * 87, 3 + fraction * 11, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     ctx.strokeStyle = blocked ? "#a7e8ff" : type === "dice" ? "#ffad5b" : special || candy ? "#e6ff94" : "#ffe1a3";
     ctx.lineWidth = 2.5;
     const width = (special ? 42 : blocked ? 23 : 34) * fraction + 9;
@@ -860,7 +964,9 @@ function render() {
   camera += (clamp(middle - view / 2, 0, WORLD - view) - camera) * .12;
   const vibration = REDUCED_MOTION ? 0 : Math.sin(elapsed * 103) * shake;
   ctx.translate(-camera + vibration, 0);
-  for (const actor of displayed) drawFighter(actor);
+  const back = displayed[0].life && !displayed[1].life ? 1 : 0;
+  drawFighter(displayed[back]);
+  drawFighter(displayed[1 - back]);
   drawCandies();
   drawDice();
   drawEffects();
@@ -886,6 +992,8 @@ function onlineSnapshot() {
     phase, round, timeLeft, wins, elapsed, words: announcement.textContent, effects, candies, dice,
     fighters: fighters.map(fighter => ({
       ...Object.fromEntries(onlineFighterFields.map(key => [key, fighter[key]])),
+      stride: fighter.stride,
+      fallDirection: fighter.fallDirection,
       guard: fighter.guard,
       move: fighter.move
     }))
@@ -909,6 +1017,9 @@ function applyOnlineSnapshot(data) {
     actor.face = actor.face === -1 ? -1 : 1;
     actor.life = clamp(Math.round(actor.life), 0, 100);
     actor.fall = clamp(actor.fall, 0, 1);
+    actor.stride = Number.isFinite(entry.stride) ? clamp(entry.stride, 0, 1)
+      : actor.walk ? ((data.elapsed * 2.8) % 1 + 1) % 1 : 0;
+    actor.fallDirection = [-1, 1].includes(entry.fallDirection) ? entry.fallDirection : 0;
     actor.guard = Boolean(entry.guard);
     actor.move = entry.move && Object.hasOwn(moves, entry.move.type) && Number.isFinite(entry.move.age)
       ? { type: entry.move.type, age: entry.move.age, checked: Boolean(entry.move.checked) } : null;
@@ -924,7 +1035,7 @@ function applyOnlineSnapshot(data) {
   const inArena = x => Number.isFinite(x) && x > -100 && x < WORLD + 100;
   const validEffect = effect => effect && inArena(effect.x) && Number.isFinite(effect.y) &&
     effect.y > 0 && effect.y < HEIGHT && Number.isFinite(effect.age) &&
-    effect.age >= 0 && effect.age < .34 && Object.hasOwn(moves, effect.type);
+    effect.age >= 0 && effect.age < .34 && (effect.type === "land" || Object.hasOwn(moves, effect.type));
   effects = Array.isArray(data.effects) ? data.effects.slice(0, 10).filter(validEffect) : [];
   candies = Array.isArray(data.candies) ? data.candies.slice(0, 5).filter(candy => candy &&
     inArena(candy.x) && Number.isFinite(candy.age) && candy.age >= 0 && [-1, 1].includes(candy.direction)) : [];
@@ -934,11 +1045,13 @@ function applyOnlineSnapshot(data) {
     [-1, 1].includes(die.direction) && Number.isInteger(die.roll) && die.roll >= 1 && die.roll <= 20) : [];
   for (const [index, actor] of snapshots.entries()) {
     const fell = fighters[index].life > actor.life;
+    const landed = !actor.life && actor.fall === 1 && fighters[index].fall < 1;
     Object.assign(fighters[index], actor);
     if (fell) {
       const hit = effects.at(-1);
       tone(hit?.blocked ? "block" : hit?.type === "special" ? "special" : hit?.type === "candy" ? "splut" : "hit");
     }
+    if (landed) tone("land");
   }
   if (lastRound !== round) onlineMatch.renderPositions = snapshots.map(({ x, y }) => ({ x, y }));
   if (lastPhase !== phase && phase === "fight") tone("start");
@@ -1026,6 +1139,7 @@ for (const id of Object.keys(roster)) {
 }
 spriteFiles["malyshev-throw"] = "malyshev-throw.webp";
 spriteFiles["plod-throw"] = "plod-throw.webp";
+loadSprite("motion", "fight-motion.webp").catch(() => {});
 Promise.all(Object.entries(spriteFiles).map(([id, file]) => loadSprite(id, file)))
   .then(() => {
     ready = true;
