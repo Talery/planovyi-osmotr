@@ -9,6 +9,7 @@
   const holdHint = $("holdHint");
   const localCount = $("localCount");
   const touch = $("touch");
+  const touchStrike = touch.querySelector('[data-act="strike"]');
   const audioToggle = $("audio");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const byFighter = Object.fromEntries(roster.map(fighter => [fighter.id, fighter]));
@@ -104,6 +105,7 @@
       const actor = match.actors[slot];
       const card = document.createElement("div");
       card.className = "fighter-card";
+      if (actor && !actor.bot && (!network || network.slot === slot)) card.dataset.local = "true";
       card.style.setProperty("--player", color);
       const portrait = document.createElement("div");
       portrait.className = "mug";
@@ -147,7 +149,8 @@
       const health = card.querySelector(".life");
       const line = card.querySelector(".power i");
       const label = card.querySelector("small");
-      const tag = actor?.out ? "ВЫБЫЛ" : actor && power >= 65 ? "СПЕЦ ГОТОВ" : label.dataset.role;
+      const tag = actor?.out ? "ВЫБЫЛ" : actor && power >= 65 ? "СПЕЦ ГОТОВ"
+        : actor?.ropeTime ? "ОТ КАНАТОВ" : label.dataset.role;
       if (label.textContent !== tag) label.textContent = tag;
       if (health.getAttribute("aria-valuenow") !== String(hp)) {
         health.setAttribute("aria-valuenow",hp);
@@ -165,14 +168,17 @@
     const controlled = hold => network ? hold.b === network.slot : !match.actors[hold.b]?.bot;
     const grapple = mode === "match" && match.grapples.find(controlled);
     const pin = mode === "match" && match.pins.find(controlled);
-    const prompt = grapple || pin ? "P" + ((grapple || pin).b + 1) + " · Жми «Удар», чтобы вырваться" : "";
+    const hold = grapple || pin;
+    const prompt = hold ? "Игрок " + (hold.b + 1) + " · Жми «Удар», чтобы вырваться" : "";
     if (holdHint.textContent !== prompt) holdHint.textContent = prompt;
     holdHint.hidden = !prompt;
+    touchStrike.classList.toggle("escaping", Boolean(hold));
+    if (touchStrike.textContent !== (hold ? "Вырваться" : "Удар")) touchStrike.textContent = hold ? "Вырваться" : "Удар";
   }
 
   function preview() {
     const next = createMatch(settings());
-    const display = [[472,118],[630,179],[791,122],[912,187]];
+    const display = [[236,135],[445,193],[655,148],[865,190]];
     next.actors.forEach((actor, slot) => {
       [actor.x, actor.y] = display[slot];
       actor.face = slot < 2 ? 1 : -1;
@@ -324,10 +330,19 @@
     if (front) ctx.globalAlpha = .72;
     const sides = front ? [[d,c]] : [[a,b],[a,d],[b,c]];
     for (const [start,end] of sides) {
+      const edge = start === a && end === d ? bounds.left : start === b ? bounds.right : null;
+      const shock = edge === null || reduced ? null : match.effects.find(effect => effect.kind === "rope" && effect.x === edge);
+      const flex = shock ? Math.sin(shock.time * 43) * shock.time * 29 : 0;
       for (const height of [64,45,27]) {
-        line(start[0],start[1]-height+2,end[0],end[1]-height+2,"#362531",6);
-        line(start[0],start[1]-height,end[0],end[1]-height,"#bd432e",4);
-        line(start[0],start[1]-height-1,end[0],end[1]-height-1,"#fb9766",1);
+        for (const [offset, color, size] of [[2,"#362531",6],[0,"#bd432e",4],[-1,"#fb9766",1]]) {
+          ctx.beginPath();
+          ctx.moveTo(start[0],start[1]-height+offset);
+          ctx.quadraticCurveTo((start[0]+end[0])/2+flex,(start[1]+end[1])/2-height+offset,
+            end[0],end[1]-height+offset);
+          ctx.lineWidth = size;
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        }
       }
     }
     for (const [x,y] of front ? [c,d] : [a,b]) {
@@ -379,7 +394,7 @@
     ctx.textAlign = "center";
     ctx.fillStyle = "#79394372";
     ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText("ПЛАНОВЫЙ РЕСЛИНГ",0,0);
+    ctx.fillText("ВАХАХАМАНИЯ",0,0);
     ctx.restore();
     ropes(false);
   }
@@ -514,6 +529,12 @@
       ctx.save();
       ctx.globalAlpha = 1-rate;
       ctx.lineWidth = 2;
+      if (low) {
+        ctx.strokeStyle = effect.kind === "rope" ? "#ff8360" : "#ffdca1";
+        ctx.beginPath();
+        ctx.ellipse(x,center,radius,Math.max(2,radius*.22),0,0,Math.PI*2);
+        ctx.stroke();
+      }
       for (let index=0;index<7;index++) {
         const angle = index * 2*Math.PI/7;
         const spread = low ? radius*.34 : radius;

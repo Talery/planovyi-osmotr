@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1016">
-<title>Плановый осмотр</title>
-<link rel="stylesheet" href="game.css?v=7">
-<script src="game.js?v=8" defer></script>
+<title>Вахахамания — Файтинг</title>
+<link rel="stylesheet" href="game.css?v=8">
+<script src="game.js?v=9" defer></script>
 <script src="online.js?v=7" defer></script>
 </head>
 <body>
 <main class="cabinet">
   <header class="masthead">
     <div>
-      <p class="eyebrow">АРКАДНЫЙ ФАЙТИНГ</p>
-      <h1>ПЛАНОВЫЙ <em>ОСМОТР</em></h1>
+      <p class="eyebrow">ФАЙТИНГ</p>
+      <h1>ВАХАХА<em>МАНИЯ</em></h1>
     </div>
     <div class="header-actions">
-      <a class="sound" href="wrestling.html" style="text-decoration: none">Реслинг</a>
+      <nav class="mode-tabs" aria-label="Режим игры"><a href="./" aria-current="page">Файтинг</a><a href="wrestling.html">Рестлинг</a></nav>
       <button type="button" class="sound" id="profileButton">Профиль</button>
       <button type="button" class="sound" id="sound" aria-pressed="false">Звук выкл.</button>
     </div>
@@ -29,17 +29,19 @@
         <div class="competitor left">
           <div class="fighter-label"><strong id="leftName">ЛЕНИН</strong><span id="leftRounds" class="rounds" aria-label="Ленин выиграл 0 раундов"><i></i><i></i></span></div>
           <div class="health" id="leftHealth" role="meter" aria-label="Здоровье Ленина" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div></div></div>
+          <div class="combo-cue" id="leftCombo" hidden></div>
         </div>
         <div class="clock"><span id="timer">45</span><small id="round">РАУНД 1</small></div>
         <div class="competitor right">
           <div class="fighter-label"><strong id="rightName">МАЛЫШЕВ</strong><span id="rightRounds" class="rounds" aria-label="Соперник выиграл 0 раундов"><i></i><i></i></span></div>
           <div class="health" id="rightHealth" role="meter" aria-label="Здоровье соперника" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div></div></div>
+          <div class="combo-cue" id="rightCombo" hidden></div>
         </div>
       </div>
       <div class="announcement" id="announcement" role="status" aria-live="polite"></div>
       <div class="menu" id="menu">
         <div class="menu-card">
-          <p class="eyebrow" id="menuKicker">НОЧНАЯ СМЕНА</p>
+          <p class="eyebrow" id="menuKicker" hidden></p>
           <h2 id="menuTitle">ВЫБЕРИ БОЙЦА</h2>
           <div class="lineup" id="lineup" hidden>
             <div class="roster" role="group" aria-label="Твой боец">
@@ -61,6 +63,14 @@
                 <option value="dummy">Манекен</option>
               </select>
             </label>
+            <fieldset class="arena-pick">
+              <legend>Арена</legend>
+              <div>
+                <button type="button" data-arena="ward" aria-pressed="true">Приёмный покой</button>
+                <button type="button" data-arena="roof" aria-pressed="false">Крыша</button>
+                <button type="button" data-arena="depot" aria-pressed="false">Трамвайное депо</button>
+              </div>
+            </fieldset>
           </div>
           <div class="menu-buttons">
             <button type="button" class="primary" id="play" disabled>Загрузка…</button>
@@ -70,7 +80,7 @@
         </div>
       </div>
     </div>
-    <div class="arena-strip"><span>ПРИЁМНЫЙ ПОКОЙ</span><button type="button" id="quit" hidden>В меню</button><span id="mode">ДО ДВУХ ПОБЕД</span></div>
+    <div class="arena-strip"><span id="arenaLabel">ПРИЁМНЫЙ ПОКОЙ</span><button type="button" id="quit" hidden>В меню</button><span id="mode">ДО ДВУХ ПОБЕД</span></div>
   </div>
   <div class="network-bar" id="networkBar" hidden>
     <span id="networkStatus" role="status"></span>
@@ -94,7 +104,7 @@
       <div class="keys"><strong id="keysOneName">ЛЕНИН</strong><span><kbd>A</kbd><kbd>D</kbd> Шаг</span><span><kbd>W</kbd> Прыжок</span><span><kbd>S</kbd> Блок</span><span><kbd>F</kbd> Рука</span><span><kbd>G</kbd> Нога</span><span><kbd>H</kbd> <span id="keysOneSpecial">Осмотр</span></span></div>
       <div class="keys player-two" id="playerTwo" hidden><strong id="keysTwoName">ИГРОК 2</strong><span><kbd>←</kbd><kbd>→</kbd> Шаг</span><span><kbd>↑</kbd> Прыжок</span><span><kbd>↓</kbd> Блок</span><span><kbd>J</kbd> Рука</span><span><kbd>K</kbd> Нога</span><span><kbd>L</kbd> <span id="keysTwoSpecial">Рывок</span></span></div>
     </section>
-    <aside class="move-card"><strong id="moveTitle">Плановый осмотр</strong><span id="moveDescription">Подойди вплотную и нажми «Осмотр» или H. Захват пробивает блок.</span><span class="block-tip">Поймай удар в блок и сразу отвечай, пока соперник восстанавливается.</span></aside>
+    <aside class="move-card"><strong id="moveTitle">Плановый осмотр</strong><span id="moveDescription">Подойди вплотную и нажми «Осмотр» или H. Захват пробивает блок.</span><span class="combo-guide" id="comboGuide"></span><span class="block-tip">Поймай удар в блок и сразу отвечай, пока соперник восстанавливается.</span></aside>
   </div>
 </main>
 <dialog class="online-panel" id="onlinePanel" aria-labelledby="onlineTitle">

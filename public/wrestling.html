@@ -4,36 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#141217">
-<meta name="description" content="Аркадный реслинг на четверых. Собери друзей, хватай, бросай и побеждай удержанием.">
-<title>Плановый реслинг — Ночная смена</title>
-<link rel="stylesheet" href="wrestling.css?v=2">
-<script src="wrestling-core.js?v=2" defer></script>
-<script src="wrestling.js?v=2" defer></script>
+<meta name="description" content="Аркадный рестлинг на четверых. Собери друзей, хватай, бросай и побеждай удержанием.">
+<title>Вахахамания — Рестлинг</title>
+<link rel="stylesheet" href="wrestling.css?v=3">
+<script src="wrestling-core.js?v=3" defer></script>
+<script src="wrestling.js?v=3" defer></script>
 <script src="wrestling-online.js?v=1" defer></script>
 </head>
 <body>
 <header class="top">
-  <div class="title"><span>НОЧНАЯ СМЕНА</span><h1>ПЛАНОВЫЙ <em>РЕСЛИНГ</em></h1></div>
-  <div class="top-actions"><a href="./">В файтинг</a><button id="audio" type="button" aria-pressed="false">Звук выкл.</button></div>
+  <div class="title"><span>РЕСТЛИНГ</span><h1>ВАХАХА<em>МАНИЯ</em></h1></div>
+  <div class="top-actions"><nav class="mode-tabs" aria-label="Режим игры"><a href="./">Файтинг</a><a href="wrestling.html" aria-current="page">Рестлинг</a></nav><button id="audio" type="button" aria-pressed="false">Звук выкл.</button></div>
 </header>
 <main>
+  <div class="match-layout">
+      <div id="menu" class="menu">
+        <h2>Настрой матч</h2>
+        <label class="select-label" for="localCount">Локальные игроки</label>
+        <select id="localCount">
+          <option value="1">1 игрок + 3 бота</option><option value="2">2 игрока + 2 бота</option>
+          <option value="3">3 игрока + 1 бот</option><option value="4">4 игрока</option>
+        </select>
+        <div id="localRoster" class="selection"></div>
+        <div class="menu-actions"><button id="start" type="button" class="hot">Начать бой</button><button id="online" type="button">Онлайн-лобби</button></div>
+      </div>
   <section class="cabinet" aria-label="Аркадный ринг">
     <div id="hud" class="hud" aria-label="Состояние бойцов"></div>
     <div id="stage" class="stage" tabindex="-1">
       <canvas id="ring" width="1100" height="540" aria-label="Ринг с бойцами"></canvas>
       <div id="call" class="call" role="status"></div>
       <div id="holdHint" class="hold-hint" role="status" hidden></div>
-      <div id="menu" class="menu">
-        <p class="eyebrow">КАЖДЫЙ ЗА СЕБЯ · ДО 4 БОЙЦОВ</p>
-        <h2>На ринг!</h2>
-        <label class="select-label" for="localCount">Игроков на одном экране</label>
-        <select id="localCount">
-          <option value="1">1 игрок + 3 бота</option><option value="2">2 игрока + 2 бота</option>
-          <option value="3">3 игрока + 1 бот</option><option value="4">4 игрока</option>
-        </select>
-        <div id="localRoster" class="selection"></div>
-        <div class="menu-actions"><button id="start" type="button" class="hot">Начать бой</button><button id="online" type="button">Онлайн</button></div>
-      </div>
       <div id="result" class="result" hidden>
         <p class="eyebrow" id="resultMethod"></p><h2 id="winner"></h2>
         <div class="menu-actions"><button id="rematch" type="button" class="hot">Реванш</button><button id="resultMenu" type="button">В меню</button></div>
@@ -46,6 +46,7 @@
       <span id="networkStatus" role="status" hidden></span>
     </div>
   </section>
+  </div>
   <div id="touch" class="touch" hidden aria-label="Сенсорное управление">
     <div class="dpad">
       <button type="button" data-move="up" aria-label="Вверх">▲</button><button type="button" data-move="left" aria-label="Влево">◀</button>
@@ -56,8 +57,9 @@
       <button type="button" data-act="pin">Удержать</button><button type="button" data-act="special">Спец</button>
     </div>
   </div>
+  <details class="help-panel"><summary>Правила и управление</summary>
   <section class="help" aria-label="Правила и управление">
-    <div class="rules"><h2>Как победить</h2><p>Зажми направление, чтобы разогнаться. Удар с разбега сбивает с ног. Из захвата можно вырваться до броска: быстро жми «Удар».</p><p>Удержи упавшего соперника до счёта «три». Снизу жми «Удар», чтобы вырваться. Третий боец может сорвать захват или удержание. Побеждает последний на ринге. Если время истекло, решает запас здоровья.</p></div>
+    <div class="rules"><h2>Как победить</h2><p>Зажми направление, чтобы разогнаться. От канатов можно оттолкнуться с разбега и сразу ударить. Из захвата можно вырваться до броска: быстро жми «Удар».</p><p>Удержи упавшего соперника до счёта «три». Снизу жми «Удар», чтобы вырваться. Третий боец может сорвать захват или удержание. Побеждает последний на ринге. Если время истекло, решает запас здоровья.</p></div>
     <div class="keys"><h2>Управление</h2>
       <div class="key-scroll"><table><thead><tr><th>Действие</th><th>Игрок 1</th><th>Игрок 2</th><th>Игрок 3</th><th>Игрок 4</th><th>Геймпад</th></tr></thead>
       <tbody><tr><th>Шаг / бег при удержании</th><td>WASD</td><td>↑←↓→</td><td>TFGH</td><td>IJKL</td><td>Стик / крестовина</td></tr>
@@ -66,14 +68,15 @@
       <p>В онлайне каждый использует раскладку игрока 1, сенсорные кнопки или свой геймпад. Подключённые геймпады занимают места по порядку.</p>
     </div>
   </section>
+  </details>
 </main>
 <dialog id="lobby">
   <form method="dialog"><button class="close" aria-label="Закрыть" id="closeLobby">×</button></form>
   <p class="eyebrow">СЕТЕВАЯ ИГРА</p><h2 id="lobbyTitle">Онлайн</h2>
   <div id="lobbyEntry">
-    <label for="nickname">Твой ник</label><input id="nickname" maxlength="24" placeholder="Например, Дежурный">
+    <label for="nickname">Твой ник</label><input id="nickname" autocomplete="nickname" maxlength="24" placeholder="Например, Дежурный">
     <button class="hot" id="createRoom" type="button">Создать лобби</button>
-    <form id="joinForm" class="join"><label for="roomInput">Код лобби</label><input id="roomInput" maxlength="8" autocapitalize="characters" placeholder="8 символов"><button type="submit">Войти</button></form>
+    <form id="joinForm" class="join"><label for="roomInput">Код лобби</label><input id="roomInput" autocomplete="off" spellcheck="false" maxlength="8" autocapitalize="characters" placeholder="8 символов"><button type="submit">Войти</button></form>
   </div>
   <div id="roomView" hidden>
     <div class="invite"><strong id="roomCode"></strong><button id="copyInvite" type="button">Копировать ссылку</button></div>

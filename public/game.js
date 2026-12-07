@@ -12,6 +12,8 @@ const onlineButton = byId("onlineButton");
 const lineup = byId("lineup");
 const opponentSelect = byId("opponent");
 const rosterButtons = Array.from(document.querySelectorAll("[data-fighter]"));
+const arenaButtons = Array.from(document.querySelectorAll("[data-arena]"));
+const comboCues = [byId("leftCombo"), byId("rightCombo")];
 const sound = byId("sound");
 const announcement = byId("announcement");
 const WORLD = 1024;
@@ -25,6 +27,8 @@ const WALK_CYCLE = 86;
 const FALL_TIME = .46;
 const MOTION_CELL = { width: 192, height: 214, bodyHeight: 190, baseline: 208 };
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const arenas = { ward: "Приёмный покой", roof: "Крыша", depot: "Трамвайное депо" };
+const comboWindow = .74;
 const sprites = {};
 const held = new Map();
 const pressed = [new Set(), new Set()];
@@ -52,6 +56,8 @@ let elapsed = 0;
 let previous = 0;
 let remainder = 0;
 let onlineMatch = null;
+let chosenArena = "ward";
+let currentArena = "ward";
 
 const keys = {
   KeyA: [0, "left"], KeyD: [0, "right"], KeyW: [0, "jump"], KeyS: [0, "block"],
@@ -70,20 +76,21 @@ const moves = {
 const roster = {
   lenin: {
     name: "Ленин", facing: 1, height: 244, special: "special", button: "Осмотр",
-    moveName: "Плановый осмотр",
+    moveName: "Плановый осмотр", combo: { first: "punch", last: "special", name: "Экспресс-осмотр" },
     tip: "Подойди вплотную и нажми «Осмотр» или H. Захват пробивает блок."
   },
   malyshev: {
     name: "Малышев", facing: 1, height: 243, special: "candy", button: "Конфетка",
-    moveName: "Конфетка с говном",
+    moveName: "Конфетка с говном", combo: { first: "punch", last: "kick", name: "На десерт" },
     tip: "Нажми «Конфетка» или H, чтобы бросить её. Соперник может поставить блок или перепрыгнуть."
   },
   plod: {
     name: "Плод", facing: 1, height: 238, special: "dice", button: "Кубик д20",
-    moveName: "Кубик д20",
+    moveName: "Кубик д20", combo: { first: "kick", last: "dice", name: "Бросок с преимуществом" },
     tip: "Нажми «Кубик д20» или H, чтобы бросить кость под ноги сопернику. Урон от 1 до 20. Соперник может перепрыгнуть кубик или поставить блок."
   },
-  dummy: { name: "Манекен", facing: -1, height: 239, special: "rush", button: "Рывок" }
+  dummy: { name: "Манекен", facing: -1, height: 239, special: "rush", button: "Рывок",
+    combo: { first: "punch", last: "rush", name: "Разгон" } }
 };
 const selectedFighters = ["lenin", "malyshev"];
 const motionColumns = Object.keys(roster);
@@ -92,7 +99,28 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 function makeFighter(index) {
   return { index, id: (onlineMatch?.fighters || selectedFighters)[index], x: index ? 650 : 374, y: 0, vy: 0, face: index ? -1 : 1, life: 100,
     move: null, bufferedAttack: null, stun: 0, guardStun: 0, rebound: 0, cooldown: 0, guard: false,
-    walk: 0, stride: 0, recoil: 0, grabbed: 0, fall: 0, fallDirection: 0 };
+    walk: 0, stride: 0, recoil: 0, grabbed: 0, fall: 0, fallDirection: 0, comboTime: 0 };
+}
+
+function setArena(id) {
+  if (!Object.hasOwn(arenas, id)) return;
+  currentArena = id;
+  stage.dataset.arena = id;
+  byId("arenaLabel").textContent = arenas[id].toUpperCase();
+  for (const button of arenaButtons) button.setAttribute("aria-pressed", String(button.dataset.arena === id));
+}
+
+function actionLabel(type) {
+  return type === "punch" ? "Рука" : type === "kick" ? "Нога" : "Спец";
+}
+
+function updateComboCues() {
+  for (const [index, actor] of fighters.entries()) {
+    const cue = comboCues[index];
+    const enabled = phase === "fight" && actor.comboTime > 0;
+    if (enabled && cue.hidden) cue.textContent = "Комбо · " + actionLabel(roster[actor.id].combo.last);
+    cue.hidden = !enabled;
+  }
 }
 
 function loadSprite(key, path) {
@@ -145,6 +173,8 @@ function updateLineup() {
   byId("touchSpecial").textContent = local.button;
   byId("moveTitle").textContent = local.moveName;
   byId("moveDescription").textContent = local.tip;
+  byId("comboGuide").textContent = "Комбо «" + local.combo.name + "» · " +
+    actionLabel(local.combo.first) + " → " + actionLabel(local.combo.last) + " после попадания";
   canvas.setAttribute("aria-label", "Арена файтинга. Слева " + first.name + ", справа " + second.name + ".");
 }
 
@@ -166,6 +196,7 @@ function resetRound() {
 
 function startMatch(selected) {
   if (!ready || onlineMatch) return;
+  setArena(chosenArena);
   mode = selected;
   round = 1;
   wins = [0, 0];
@@ -186,13 +217,14 @@ function nextRound() {
 
 function showMenu() {
   phase = "menu";
+  setArena(chosenArena);
   wins = [0, 0];
   round = 1;
   resetRound();
   quit.hidden = true;
   byId("playerTwo").hidden = true;
   byId("mode").textContent = "ДО ДВУХ ПОБЕД";
-  byId("menuKicker").textContent = "НОЧНАЯ СМЕНА";
+  byId("menuKicker").hidden = true;
   byId("menuTitle").textContent = ready ? "ВЫБЕРИ БОЙЦА" : "ЗАГРУЗКА";
   lineup.hidden = !ready;
   play.textContent = "Бой с ботом";
@@ -222,6 +254,7 @@ function finishMatch(winner) {
   phase = "match";
   const name = roster[fighters[winner].id].name.toUpperCase();
   byId("menuKicker").textContent = "СЧЁТ " + wins.join(" : ");
+  byId("menuKicker").hidden = false;
   byId("menuTitle").textContent = name + " ПОБЕДИЛ";
   play.textContent = "Реванш";
   versus.hidden = true;
@@ -363,6 +396,12 @@ opponentSelect.addEventListener("change", () => {
   resetRound();
   updateLineup();
 });
+for (const button of arenaButtons) {
+  button.addEventListener("click", () => {
+    chosenArena = button.dataset.arena;
+    setArena(chosenArena);
+  });
+}
 
 function commands(index) {
   const input = { travel: 0, guard: false, jump: false, attack: null };
@@ -436,13 +475,18 @@ function updateFighter(fighter, opponent, input, dt) {
   fighter.rebound = Math.max(0, fighter.rebound - dt);
   fighter.cooldown = Math.max(0, fighter.cooldown - dt);
   fighter.grabbed = Math.max(0, fighter.grabbed - dt);
+  fighter.comboTime = Math.max(0, fighter.comboTime - dt);
   fighter.guard = false;
   fighter.walk = 0;
   if (fighter.bufferedAttack) {
     fighter.bufferedAttack.time -= dt;
     if (fighter.bufferedAttack.time <= 0) fighter.bufferedAttack = null;
   }
-  if (input.attack) fighter.bufferedAttack = { type: input.attack, time: .12 };
+  const combo = roster[fighter.id].combo;
+  if (input.attack) {
+    const followThrough = input.attack === combo.last && (fighter.comboTime > 0 || fighter.move?.type === combo.first);
+    fighter.bufferedAttack = { type: input.attack, time: followThrough ? .33 : .12 };
+  }
   const recovering = fighter.stun || fighter.guardStun || fighter.rebound;
   if (!fighter.move && !recovering) fighter.face = Math.sign(opponent.x - fighter.x) || fighter.face;
   if (!fighter.move && !recovering && !fighter.y && input.jump) {
@@ -463,12 +507,16 @@ function updateFighter(fighter, opponent, input, dt) {
     fighter.guard = Boolean(fighter.guardStun && input.guard && !fighter.y);
     return;
   }
-  if (!fighter.move && fighter.bufferedAttack) {
+  if (fighter.bufferedAttack) {
     const { type } = fighter.bufferedAttack;
     const cooldown = moves[type].cooldown;
-    if (!cooldown || (!fighter.y && !fighter.cooldown)) {
-      fighter.move = { type, age: 0, checked: false };
+    const chained = type === combo.last && fighter.comboTime > 0 && !fighter.y;
+    const cancel = chained && fighter.move?.type === combo.first &&
+      fighter.move.age >= moves[combo.first].active + .064;
+    if ((!fighter.move || cancel) && (!cooldown || (!fighter.y && !fighter.cooldown))) {
+      fighter.move = { type, age: 0, checked: false, combo: chained };
       fighter.bufferedAttack = null;
+      fighter.comboTime = 0;
       if (cooldown) fighter.cooldown = cooldown;
     }
   }
@@ -481,6 +529,7 @@ function updateFighter(fighter, opponent, input, dt) {
     } else if (fighter.move.age < spec.active + .06 && (type === "punch" || type === "kick" || type === "rush")) {
       fighter.x += fighter.face * (type === "kick" ? 73 : 47) * dt;
     }
+    if (fighter.move.combo && spec.range && fighter.move.age < spec.active) fighter.x += fighter.face * 128 * dt;
     if (fighter.move.age >= spec.end) fighter.move = null;
     return;
   }
@@ -530,7 +579,7 @@ function findContact(attacker, target) {
     dice.push({
       owner: attacker.index, x: attacker.x + attacker.face * 44,
       landing: clamp(attacker.x + attacker.face * distance, 51, WORLD - 51),
-      direction: attacker.face, age: 0, roll: 1 + Math.floor(Math.random() * 20)
+      direction: attacker.face, age: 0, roll: 1 + Math.floor(Math.random() * 20), combo: attack.combo
     });
     tone("toss");
     return null;
@@ -539,7 +588,7 @@ function findContact(attacker, target) {
   if (distance < 0 || distance > move.range || Math.abs(attacker.y - target.y) > 63) return null;
   if (attack.type === "special" && target.y > 22) return null;
   const blocked = target.guard && target.face === -attacker.face && attack.type !== "special";
-  return { attacker, target, move, type: attack.type, blocked, direction: attacker.face };
+  return { attacker, target, move, type: attack.type, blocked, direction: attacker.face, combo: attack.combo };
 }
 
 function candyAltitude(age) {
@@ -576,7 +625,7 @@ function advanceDice(dt) {
     const blocked = target.guard && target.face === -die.direction;
     impact({
       attacker: fighters[die.owner], target, blocked, type: "dice",
-      move: { ...moves.dice, harm: die.roll }, direction: die.direction
+      move: { ...moves.dice, harm: die.roll }, direction: die.direction, combo: die.combo
     });
     die.spent = true;
     if (blocked) showWords("БЛОК · Д20 · " + die.roll, .80);
@@ -587,15 +636,19 @@ function advanceDice(dt) {
 function impact(hit) {
   const { attacker, target, move, type, blocked, direction } = hit;
   const special = type === "special";
-  const damage = blocked ? Math.ceil(move.harm * .18) : move.harm;
+  const linked = Boolean(hit.combo && !blocked);
+  const route = roster[attacker.id].combo;
+  const damage = blocked ? Math.ceil(move.harm * .18) : move.harm + (linked && type !== "dice" ? 3 : 0);
   if (target.life > 0 && target.life <= damage) target.fallDirection = direction;
   target.life = Math.max(0, target.life - damage);
   target.move = null;
+  target.comboTime = 0;
   if (blocked) {
     target.guardStun = .075;
     target.recoil = 0;
     attacker.move = null;
     attacker.bufferedAttack = null;
+    attacker.comboTime = 0;
     attacker.rebound = Math.max(attacker.rebound, move.onBlock);
     attacker.guard = false;
     if (type !== "candy" && type !== "dice") attacker.recoil = -direction * (type === "kick" ? 49 : 34);
@@ -604,20 +657,22 @@ function impact(hit) {
   } else {
     target.guard = false;
     target.guardStun = 0;
-    target.stun = Math.max(target.stun, move.stun);
+    target.stun = Math.max(target.stun, move.stun + (linked ? .07 : 0));
     target.recoil = direction * move.push * 4.8;
+    if (!attacker.y && type === route.first) attacker.comboTime = comboWindow;
   }
   if (special) {
     target.grabbed = .56;
     attacker.x = clamp(target.x - direction * 115, 51, WORLD - 51);
     showWords("ПЛАНОВЫЙ ОСМОТР!", .69);
   }
+  if (linked) showWords(route.name.toUpperCase() + " · 2 УДАРА", .74);
   freeze = Math.max(freeze, blocked ? .035 : type === "punch" ? .040 : .082);
   shake = Math.max(shake, blocked ? 2 : special ? 8 : 5);
   const x = special ? target.x - direction * 27 : target.x - direction * 35;
   const height = type === "dice" ? 21 : type === "kick" ? 139 : special || type === "candy" ? 116 : 168;
   const y = FLOOR - target.y - height;
-  effects.push({ x: type === "dice" ? target.x : x, y, age: 0, type, blocked, direction });
+  effects.push({ x: type === "dice" ? target.x : x, y, age: 0, type, blocked, direction, combo: linked });
   tone(blocked ? "block" : special ? "special" : type === "candy" ? "splut" : "hit");
   updateHud();
 }
@@ -725,6 +780,8 @@ function fighterPose(actor) {
     if (age > .065 && fromContact < .245) return "knee";
     return "idle";
   }
+  if (type === "punch" && age < .064) return "block";
+  if ((type === "special" || type === "candy" || type === "dice") && age > .06 && fromContact < -.04) return "block";
   if (fromContact < -.04 || fromContact > .16) return "idle";
   if (type === "candy" || type === "dice") return "throw";
   if (type === "special") return "exam";
@@ -803,6 +860,10 @@ function drawFighter(actor) {
   if (rebound && !stun) ctx.rotate(-face * .24 * Math.min(1, rebound / .17));
   if (guardStun) ctx.rotate(-face * .08 * (guardStun / .075));
   if (move && !move.checked && pose === "idle") ctx.rotate(-face * Math.min(.10, move.age * 1.05));
+  if (move && !REDUCED_MOTION && !stun && !guardStun) {
+    const timing = move.age - moves[move.type].active;
+    if (timing >= -.12 && timing < .13) ctx.rotate(face * (timing < -.04 ? -.07 : move.combo ? .14 : .075));
+  }
   const shownFace = grabbed ? -face : face;
   ctx.scale(shownFace * fighter.facing, 1);
   const motion = REDUCED_MOTION || pose !== "idle" || rebound ? 0
@@ -825,7 +886,7 @@ function drawFighter(actor) {
 }
 
 function drawEffects() {
-  for (const { x, y, age, type, blocked, direction } of effects) {
+  for (const { x, y, age, type, blocked, direction, combo } of effects) {
     const special = type === "special";
     const candy = type === "candy";
     const fraction = age / .34;
@@ -841,9 +902,17 @@ function drawEffects() {
       ctx.restore();
       continue;
     }
-    ctx.strokeStyle = blocked ? "#a7e8ff" : type === "dice" ? "#ffad5b" : special || candy ? "#e6ff94" : "#ffe1a3";
-    ctx.lineWidth = 2.5;
-    const width = (special ? 42 : blocked ? 23 : 34) * fraction + 9;
+    const color = blocked ? "#a7e8ff" : combo ? "#ffcf58" : type === "dice" ? "#ffad5b"
+      : special || candy ? "#e6ff94" : "#ffe1a3";
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = combo ? 3.8 : 2.5;
+    const width = (combo ? 63 : special ? 42 : blocked ? 23 : 34) * fraction + 9;
+    if (blocked || combo || type === "kick") {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, width * .8 + 4, width * (blocked ? 1.12 : .62) + 2, direction * -.27, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
     for (let line = 0; line < 8; line++) {
       const angle = line * Math.PI / 4 + .22;
       const dx = Math.cos(angle);
@@ -852,6 +921,7 @@ function drawEffects() {
       ctx.moveTo(dx * width * .52, dy * width * .52);
       ctx.lineTo(dx * width, dy * width);
       ctx.stroke();
+      if (!REDUCED_MOTION && !blocked) ctx.fillRect(dx * width * 1.29, dy * width * 1.29 + fraction * fraction * 19, 3, 3);
     }
     if (special) {
       ctx.fillStyle = "#faffba";
@@ -980,6 +1050,7 @@ function frame(now) {
     if (!onlineMatch || (onlineMatch.side === 0 && onlineMatch.connected)) simulate(STEP);
     remainder -= STEP;
   }
+  updateComboCues();
   render();
   requestAnimationFrame(frame);
 }
@@ -989,10 +1060,11 @@ const onlineActions = new Set(["punch", "kick", "special"]);
 
 function onlineSnapshot() {
   return {
-    phase, round, timeLeft, wins, elapsed, words: announcement.textContent, effects, candies, dice,
+    phase, round, timeLeft, wins, elapsed, arena: currentArena, words: announcement.textContent, effects, candies, dice,
     fighters: fighters.map(fighter => ({
       ...Object.fromEntries(onlineFighterFields.map(key => [key, fighter[key]])),
       stride: fighter.stride,
+      comboTime: fighter.comboTime,
       fallDirection: fighter.fallDirection,
       guard: fighter.guard,
       move: fighter.move
@@ -1017,12 +1089,13 @@ function applyOnlineSnapshot(data) {
     actor.face = actor.face === -1 ? -1 : 1;
     actor.life = clamp(Math.round(actor.life), 0, 100);
     actor.fall = clamp(actor.fall, 0, 1);
+    actor.comboTime = Number.isFinite(entry.comboTime) ? clamp(entry.comboTime, 0, comboWindow) : 0;
     actor.stride = Number.isFinite(entry.stride) ? clamp(entry.stride, 0, 1)
       : actor.walk ? ((data.elapsed * 2.8) % 1 + 1) % 1 : 0;
     actor.fallDirection = [-1, 1].includes(entry.fallDirection) ? entry.fallDirection : 0;
     actor.guard = Boolean(entry.guard);
     actor.move = entry.move && Object.hasOwn(moves, entry.move.type) && Number.isFinite(entry.move.age)
-      ? { type: entry.move.type, age: entry.move.age, checked: Boolean(entry.move.checked) } : null;
+      ? { type: entry.move.type, age: entry.move.age, checked: Boolean(entry.move.checked), combo: Boolean(entry.move.combo) } : null;
     snapshots.push(actor);
   }
   const lastPhase = phase;
@@ -1032,6 +1105,7 @@ function applyOnlineSnapshot(data) {
   timeLeft = clamp(data.timeLeft, 0, 45);
   wins = data.wins.slice();
   elapsed = data.elapsed;
+  if (data.arena !== currentArena) setArena(data.arena);
   const inArena = x => Number.isFinite(x) && x > -100 && x < WORLD + 100;
   const validEffect = effect => effect && inArena(effect.x) && Number.isFinite(effect.y) &&
     effect.y > 0 && effect.y < HEIGHT && Number.isFinite(effect.age) &&
@@ -1073,6 +1147,7 @@ window.fightOnline = {
       local: { travel: 0, guard: false, jump: 0, tap: 0, action: null }
     };
     mode = "online";
+    setArena(options.side === 0 ? chosenArena : "ward");
     round = 1;
     wins = [0, 0];
     menu.hidden = true;
@@ -1123,6 +1198,7 @@ window.fightOnline = {
 };
 
 resetRound();
+setArena(chosenArena);
 updateLineup();
 new ResizeObserver(resize).observe(stage);
 requestAnimationFrame(frame);

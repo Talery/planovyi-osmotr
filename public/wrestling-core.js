@@ -26,7 +26,7 @@ globalThis.wrestlingCore = (() => {
       slot, x, y, fighter: character.id, nickname: entry.nickname || character.name, bot: Boolean(entry.bot),
       hp: 100, power: 33, face: slot % 2 ? -1 : 1, vx: 0, vy: 0,
       down: 0, lock: 0, attack: null, out: false, pins: 0, pace: 0,
-      moveX: 0, moveY: 0, runCharge: 0, running: false, gait: 0, fall: null, leaving: 0
+      moveX: 0, moveY: 0, runCharge: 0, running: false, gait: 0, fall: null, leaving: 0, ropeTime: 0
     };
   }
 
@@ -42,6 +42,7 @@ globalThis.wrestlingCore = (() => {
       fighter.runCharge ??= 0;
       fighter.gait ??= 0;
       fighter.leaving ??= 0;
+      fighter.ropeTime ??= 0;
     }
     return match;
   }
@@ -88,6 +89,7 @@ globalThis.wrestlingCore = (() => {
     }
     target.hp = Math.max(0, target.hp - damage);
     target.attack = null;
+    target.ropeTime = 0;
     target.lock = knockdown ? .28 : .17;
     const down = Math.max(knockdown,target.hp === 0 ? 1.15 : 0);
     if (down && !target.down) {
@@ -233,12 +235,14 @@ globalThis.wrestlingCore = (() => {
       return;
     }
     actor.lock = Math.max(0, actor.lock - dt);
+    actor.ropeTime = Math.max(0, actor.ropeTime - dt);
     actor.power = Math.min(100, actor.power + dt * 1.8);
     const grapple = grappleOf(match,actor.slot);
     if (grapple) {
       actor.pace = 0;
       actor.runCharge = 0;
       actor.running = false;
+      actor.ropeTime = 0;
       if (grapple.b === actor.slot) grapple.escape += input.taps[0];
       return;
     }
@@ -271,6 +275,7 @@ globalThis.wrestlingCore = (() => {
     if (wasDown || actor.down || actor.lock) {
       actor.runCharge = 0;
       actor.running = false;
+      actor.ropeTime = 0;
       return;
     }
     if (actor.attack) {
@@ -297,17 +302,25 @@ globalThis.wrestlingCore = (() => {
     else if (grab) actor.attack = { type: "grab", age: 0, contact: .23, end: .53, hit: false };
     else if (strike) actor.attack = { type: "strike", age: 0, contact: .11, end: wasRunning ? .39 : .32, hit: false, running:wasRunning };
     else {
-      const continuing = input.x * actor.moveX + input.y * actor.moveY > 0;
-      const moving = Boolean(input.x || input.y);
+      const dx = actor.ropeTime ? actor.face : input.x;
+      const continuing = dx * actor.moveX + input.y * actor.moveY > 0;
+      const moving = Boolean(dx || input.y);
       actor.runCharge = moving ? Math.min(.56,(continuing ? actor.runCharge : 0) + dt) : 0;
-      actor.moveX = input.x;
+      actor.moveX = dx;
       actor.moveY = input.y;
-      const speed = (196 + 154 * clamp((actor.runCharge - .18) / .32,0,1)) / (input.x && input.y ? Math.SQRT2 : 1);
+      const speed = (196 + 154 * clamp((actor.runCharge - .18) / .32,0,1)) / (dx && input.y ? Math.SQRT2 : 1);
       const x = actor.x;
       const y = actor.y;
-      actor.x = clamp(actor.x + input.x * speed * dt, bounds.left, bounds.right);
+      actor.x = clamp(actor.x + dx * speed * dt, bounds.left, bounds.right);
       actor.y = clamp(actor.y + input.y * speed * .67 * dt, bounds.top, bounds.bottom);
-      if (input.x) actor.face = Math.sign(input.x);
+      if (dx) actor.face = Math.sign(dx);
+      if (!actor.ropeTime && actor.runCharge >= runTime &&
+          (dx < 0 && actor.x === bounds.left || dx > 0 && actor.x === bounds.right)) {
+        match.effects.push({ x:actor.x, y:actor.y, time:.32, kind:"rope" });
+        actor.ropeTime = .34;
+        actor.face = actor.moveX = -Math.sign(dx);
+        actor.x += actor.face * 3;
+      }
       if (actor.x !== x || actor.y !== y) {
         actor.pace = 1;
         actor.running = actor.runCharge >= runTime;
@@ -317,6 +330,7 @@ globalThis.wrestlingCore = (() => {
       return;
     }
     actor.runCharge = 0;
+    actor.ropeTime = 0;
   }
 
   function separate(match) {
